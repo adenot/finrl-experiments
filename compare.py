@@ -31,9 +31,13 @@ SCALAR_KEYS = ("total_return", "sharpe", "max_drawdown", "final",
 def parse_args():
     p = argparse.ArgumentParser()
     p.add_argument("--exp", type=str, default=None,
-                   help="Experiment id. Required with --aggregate.")
+                   help="Experiment id. Required with --aggregate or --walkforward.")
     p.add_argument("--aggregate", action="store_true",
                    help="Aggregate over all seeds under exp_<id> for each version.")
+    p.add_argument("--walkforward", action="store_true",
+                   help="Aggregate over the chained walk-forward OOS curves "
+                        "(per-seed walkforward_seed_<N>.json) instead of the "
+                        "single-split per-seed results.json.")
     return p.parse_args()
 
 
@@ -162,6 +166,21 @@ def _gather_seed_results(version: str, exp: str) -> list[dict]:
     return out
 
 
+def _gather_walkforward_results(version: str, exp: str) -> list[dict]:
+    """Find ``walkforward_seed_<N>.json`` files under exp_<id>/ for one version."""
+    parent = run_dir(version, exp=exp)
+    if not parent.exists():
+        return []
+    pairs: list[tuple[int, dict]] = []
+    for child in parent.glob("walkforward_seed_*.json"):
+        try:
+            seed = int(child.stem.split("_")[-1])
+        except ValueError:
+            continue
+        pairs.append((seed, load_results(child)))
+    return [r for _, r in sorted(pairs)]
+
+
 def _print_aggregate_row(label, runs):
     if not runs:
         print(f"{label:<26}  (no results)")
@@ -182,20 +201,22 @@ def _print_aggregate_row(label, runs):
           f"n={len(runs)}")
 
 
-def _aggregate_main(exp: str):
+def _aggregate_main(exp: str, walkforward: bool = False):
     df = load_data()
-    _, test_df = split_data(df)
-    test_price, _ = df_to_arrays(test_df, INDICATORS)
 
     out_root = Path("trained_models")
     out_root.mkdir(parents=True, exist_ok=True)
 
-    print(f"\n=== Aggregate over seeds: exp={exp} ===")
+    mode = "walk-forward OOS" if walkforward else "single-split"
+    print(f"\n=== Aggregate over seeds: exp={exp} ({mode}) ===")
 
     series = {}
     for version, label in [("finrl_v1", "FinRL v1 (units-action)"),
                            ("finrl_x",  "FinRL-X (weight-action)")]:
-        runs = _gather_seed_results(version, exp)
+        if walkforward:
+            runs = _gather_walkforward_results(version, exp)
+        else:
+            runs = _gather_seed_results(version, exp)
         _print_aggregate_row(label, runs)
         if runs:
             curves = [np.asarray(r["values"], dtype=np.float64) for r in runs]
@@ -203,12 +224,31 @@ def _aggregate_main(exp: str):
             stack = np.stack([c[:min_len] for c in curves], axis=0)
             series[label] = (stack.mean(axis=0), stack.std(axis=0, ddof=0))
 
-    # Buy & Hold for visual reference
-    bh = np.array(
-        [INITIAL_CAPITAL * test_price[i, 0] / test_price[0, 0]
-         for i in range(len(test_price))],
-        dtype=np.float64,
-    )
+    # Buy & Hold reference, computed against the same time span.
+    if walkforward:
+        # Concat B&H over each test window, chain-scaled the same way the
+        # agent curves were chained, so the visual baseline is comparable.
+        from shared.walkforward import iter_windows
+        bh_chain: list[float] = [INITIAL_CAPITAL]
+        last = float(INITIAL_CAPITAL)
+        for _, te in iter_windows(df):
+            tp, _ = df_to_arrays(te, INDICATORS)
+            curve = np.asarray(
+                [last * tp[i, 0] / tp[0, 0] for i in range(len(tp))],
+                dtype=np.float64,
+            )
+            bh_chain.extend(curve[1:].tolist())
+            last = float(curve[-1])
+        bh = np.asarray(bh_chain, dtype=np.float64)
+    else:
+        _, test_df = split_data(df)
+        test_price, _ = df_to_arrays(test_df, INDICATORS)
+        bh = np.array(
+            [INITIAL_CAPITAL * test_price[i, 0] / test_price[0, 0]
+             for i in range(len(test_price))],
+            dtype=np.float64,
+        )
+
     bh_metrics = metrics(bh, "Buy & Hold",
                          {"trades": 1, "turnover": float(INITIAL_CAPITAL), "time_in_market": 1.0})
     print(f"{'Buy & Hold':<26}  "
@@ -229,13 +269,15 @@ def _aggregate_main(exp: str):
         bh_truncated = bh[: len(any_mean)]
         ax.plot(np.arange(len(bh_truncated)), bh_truncated,
                 label="Buy & Hold", linewidth=1.2, linestyle="--", color="gray")
-    ax.set_xlabel("Trading day (test set)")
+    ax.set_xlabel("Trading day" + (" (chained OOS)" if walkforward else " (test set)"))
     ax.set_ylabel("Portfolio Value ($)")
-    ax.set_title(f"BTC/ETH — exp={exp} — mean ± 1σ over seeds")
+    title_suffix = "walk-forward OOS" if walkforward else "single-split"
+    ax.set_title(f"BTC/ETH — exp={exp} ({title_suffix}) — mean ± 1σ over seeds")
     ax.legend()
     ax.grid(alpha=0.3)
     fig.tight_layout()
-    out_path = out_root / f"comparison_{exp}.png"
+    suffix = "_walkforward" if walkforward else ""
+    out_path = out_root / f"comparison_{exp}{suffix}.png"
     fig.savefig(str(out_path), dpi=150)
     plt.close(fig)
     print(f"\nChart saved: {out_path}")
@@ -243,10 +285,10 @@ def _aggregate_main(exp: str):
 
 def main():
     args = parse_args()
-    if args.aggregate:
+    if args.aggregate or args.walkforward:
         if args.exp is None:
-            raise SystemExit("--aggregate requires --exp")
-        _aggregate_main(args.exp)
+            raise SystemExit("--aggregate / --walkforward requires --exp")
+        _aggregate_main(args.exp, walkforward=args.walkforward)
     else:
         _baseline_main()
 

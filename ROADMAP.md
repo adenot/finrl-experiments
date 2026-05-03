@@ -80,6 +80,26 @@ Backtest concatenates per-window test segments.
 distribution we'd see in production.
 **Effort:** 4 hrs.
 
+#### Walk-forward gap (3 seeds, exp=wf-baseline, 7 windows × 6mo OOS chained 2023-01 → 2026-02; 30k timesteps per window)
+
+| Strategy             | Return         | Sharpe       | MaxDD         | Trades        | Turnover ($)             | TimeInMkt     |
+|----------------------|----------------|--------------|---------------|---------------|--------------------------|---------------|
+| FinRL v1 (units)     | +34.09 ± 21.62%| 0.45 ± 0.18  | 48.39 ± 3.70% | 240.3 ± 60.7  | 7,346,806 ± 1,140,779    | 68.7 ± 12.3%  |
+| FinRL-X (weight)     | −4.25 ± 4.50%  | 0.07 ± 0.04  | 48.19 ± 3.68% | 514.7 ± 98.0  | 23,255,280 ± 8,919,697   | 100.0 ± 0.0%  |
+| Buy & Hold (chained) | +167.79%       | 1.03         | 55.55%        | 1             | 1,000,000                | 100.0%        |
+
+**Gap vs single-split (0.2):**
+- **MaxDD blows out**: v1 12.95% → 48.39% (+35pp), FinRL-X 12.48% → 48.19% (+36pp). The single split sat through one mild test regime; the chained 2023→2026 OOS includes the 2024 BTC drawdown and exposes the agents.
+- **FinRL-X Sharpe collapses**: 0.36 → 0.07 (−0.29). On generalized data, the weight allocator no longer extracts signal — its return mean even goes negative (+2.02% → −4.25%).
+- **v1 looks "better" on return** (+3.42% → +34.09%) but variance is huge and it loses badly to B&H (+167.79% chained). Walk-forward exposes that v1's gain comes from being long during 2023/2024 bull, not policy skill — note Sharpe 0.45 vs B&H 1.03.
+- **Trades and turnover scale up roughly with the longer horizon** (5× more days OOS); per-day cadence is similar.
+
+**Read:** Both architectures are over-fit to single-split benign regimes.
+Future Phase 1+ wins must be measured on walk-forward OOS — single-split
+gains under ~6pp on v1 / ~3pp on FinRL-X (per noise floor in 0.2) are
+indistinguishable from seed luck. The first real bar to clear is "match
+B&H Sharpe on walk-forward" before claiming generalization.
+
 ### 0.4 — Performance dashboard
 One-shot `python -m report` that runs all promoted experiments across all
 seeds, dumps a markdown table + multi-panel chart (equity curves, drawdown

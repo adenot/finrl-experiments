@@ -4,112 +4,27 @@ import argparse
 from pathlib import Path
 
 import numpy as np
+import pandas as pd
 import matplotlib.pyplot as plt
 from stable_baselines3 import PPO
 
 from finrl_v1.env_crypto import CryptoEnv
 from shared.data_utils import load_data, df_to_arrays, split_data, INDICATORS
 from shared.runs import run_dir, save_results
+from shared.walkforward import iter_windows
 
 VERSION = "finrl_v1"
+INITIAL_CAPITAL = 1_000_000
 
 
 def parse_args():
     p = argparse.ArgumentParser()
     p.add_argument("--seed", type=int, default=0)
-    p.add_argument("--exp", type=str, default=None,
-                   help="Experiment id. Loads model from "
-                        "trained_models/<version>/exp_<id>/seed_<N>/ppo_btc_eth.zip.")
+    p.add_argument("--exp", type=str, default=None)
+    p.add_argument("--walkforward", action="store_true",
+                   help="Backtest each walk-forward window on its own test segment, "
+                        "then concat into a single OOS curve. Requires --exp.")
     return p.parse_args()
-
-
-def backtest(seed: int = 0, exp: str | None = None) -> dict:
-    df = load_data()
-    train_df, test_df = split_data(df)
-    test_price, test_tech = df_to_arrays(test_df, INDICATORS)
-
-    _, train_tech = df_to_arrays(train_df, INDICATORS)
-    train_tech_max = np.max(np.abs(train_tech), axis=0)
-    tech_scale = np.where(train_tech_max > 1e-6, train_tech_max, 1.0)
-
-    test_env = CryptoEnv(
-        config={
-            "price_array": test_price,
-            "tech_array": test_tech,
-            "tech_scale": tech_scale,
-        },
-        lookback=1,
-        initial_capital=1_000_000,
-        buy_cost_pct=0.001,
-        sell_cost_pct=0.001,
-    )
-    test_env.reset(seed=seed)
-
-    out_dir = run_dir(VERSION, exp=exp, seed=seed if exp else None)
-    model = PPO.load(str(out_dir / "ppo_btc_eth"))
-
-    state, _ = test_env.reset(seed=seed)
-    portfolio_values = [test_env.initial_total_asset]
-
-    done = False
-    while not done:
-        action, _ = model.predict(state, deterministic=True)
-        state, reward, done, truncated, info = test_env.step(action)
-        portfolio_values.append(test_env.total_asset)
-
-    total_return = (portfolio_values[-1] / portfolio_values[0] - 1) * 100
-    max_drawdown = _max_drawdown(portfolio_values)
-    bh_return = (test_price[-1, 0] / test_price[0, 0] - 1) * 100
-
-    arr = np.asarray(portfolio_values, dtype=np.float64)
-    daily = np.diff(arr) / arr[:-1]
-    sharpe = float((daily.mean() / daily.std()) * np.sqrt(365)) if daily.std() > 0 else 0.0
-
-    print(f"[FinRL v1] PPO return:   {total_return:+.2f}%")
-    print(f"Buy & hold return:      {bh_return:+.2f}%")
-    print(f"Sharpe:                 {sharpe:.2f}")
-    print(f"Max drawdown:           {max_drawdown:.2f}%")
-    print(f"Final portfolio:        ${portfolio_values[-1]:,.0f}")
-    print(f"Trades:                 {test_env.trade_count}")
-    print(f"Turnover:               ${test_env.turnover:,.0f}")
-    print(f"Time in market:         {test_env.time_in_market * 100:.1f}%")
-
-    fig, ax = plt.subplots(figsize=(12, 5))
-    days = range(len(portfolio_values))
-    ax.plot(days, portfolio_values, label="PPO Agent", linewidth=1.5)
-
-    bh_values = [portfolio_values[0] * test_price[i, 0] / test_price[0, 0]
-                 for i in range(len(test_price))]
-    ax.plot(range(len(bh_values)), bh_values, label="Buy & Hold", linewidth=1.5, linestyle="--")
-
-    ax.axhline(y=portfolio_values[0], color="gray", linestyle=":", alpha=0.5)
-    ax.set_title("FinRL v1 (units) — PPO vs Buy & Hold — BTC/ETH")
-    ax.set_xlabel("Trading Day")
-    ax.set_ylabel("Portfolio Value ($)")
-    ax.legend()
-    fig.tight_layout()
-    chart_path = out_dir / "backtest.png"
-    fig.savefig(str(chart_path), dpi=150)
-    plt.close(fig)
-    print(f"Chart saved: {chart_path}")
-
-    results = {
-        "version": VERSION,
-        "exp": exp,
-        "seed": seed,
-        "total_return": float(total_return),
-        "sharpe": sharpe,
-        "max_drawdown": float(max_drawdown),
-        "final": float(portfolio_values[-1]),
-        "trades": int(test_env.trade_count),
-        "turnover": float(test_env.turnover),
-        "time_in_market": float(test_env.time_in_market),
-        "values": list(map(float, portfolio_values)),
-    }
-    if exp is not None:
-        save_results(out_dir / "results.json", results)
-        print(f"Results saved: {out_dir / 'results.json'}")
-    return results
 
 
 def _max_drawdown(values):
@@ -124,9 +39,161 @@ def _max_drawdown(values):
     return max_dd
 
 
+def _curve_metrics(values: list[float] | np.ndarray) -> dict:
+    arr = np.asarray(values, dtype=np.float64)
+    total_return = (arr[-1] / arr[0] - 1) * 100
+    daily = np.diff(arr) / arr[:-1]
+    sharpe = float((daily.mean() / daily.std()) * np.sqrt(365)) if daily.std() > 0 else 0.0
+    return {
+        "total_return": float(total_return),
+        "sharpe": sharpe,
+        "max_drawdown": float(_max_drawdown(arr.tolist())),
+        "final": float(arr[-1]),
+    }
+
+
+def _backtest_one_window(train_df: pd.DataFrame, test_df: pd.DataFrame,
+                         out_dir: Path, seed: int) -> dict:
+    """Backtest one (train_df, test_df) pair: train_df is used only to fit
+    tech_scale; test_df is replayed under the model loaded from out_dir."""
+    _, train_tech = df_to_arrays(train_df, INDICATORS)
+    test_price, test_tech = df_to_arrays(test_df, INDICATORS)
+    train_tech_max = np.max(np.abs(train_tech), axis=0)
+    tech_scale = np.where(train_tech_max > 1e-6, train_tech_max, 1.0)
+
+    test_env = CryptoEnv(
+        config={"price_array": test_price, "tech_array": test_tech, "tech_scale": tech_scale},
+        lookback=1, initial_capital=INITIAL_CAPITAL,
+        buy_cost_pct=0.001, sell_cost_pct=0.001,
+    )
+
+    model = PPO.load(str(out_dir / "ppo_btc_eth"))
+    state, _ = test_env.reset(seed=seed)
+    portfolio_values = [test_env.initial_total_asset]
+
+    done = False
+    while not done:
+        action, _ = model.predict(state, deterministic=True)
+        state, _, done, _, _ = test_env.step(action)
+        portfolio_values.append(test_env.total_asset)
+
+    res = _curve_metrics(portfolio_values)
+    res.update({
+        "version": VERSION,
+        "seed": seed,
+        "trades": int(test_env.trade_count),
+        "turnover": float(test_env.turnover),
+        "time_in_market": float(test_env.time_in_market),
+        "values": list(map(float, portfolio_values)),
+    })
+    return res
+
+
+def _print_one(res: dict, header: str, bh_return: float | None = None) -> None:
+    print(header)
+    print(f"  Return:         {res['total_return']:+.2f}%")
+    if bh_return is not None:
+        print(f"  Buy & hold:     {bh_return:+.2f}%")
+    print(f"  Sharpe:         {res['sharpe']:.2f}")
+    print(f"  Max drawdown:   {res['max_drawdown']:.2f}%")
+    print(f"  Final:          ${res['final']:,.0f}")
+    print(f"  Trades:         {res['trades']}")
+    print(f"  Turnover:       ${res['turnover']:,.0f}")
+    print(f"  Time in market: {res['time_in_market'] * 100:.1f}%")
+
+
+def _plot_single(values: list[float], test_price: np.ndarray, out_path: Path) -> None:
+    fig, ax = plt.subplots(figsize=(12, 5))
+    ax.plot(values, label="PPO Agent", linewidth=1.5)
+    bh = [values[0] * test_price[i, 0] / test_price[0, 0] for i in range(len(test_price))]
+    ax.plot(bh, label="Buy & Hold", linewidth=1.5, linestyle="--")
+    ax.axhline(y=values[0], color="gray", linestyle=":", alpha=0.5)
+    ax.set_title("FinRL v1 (units) — PPO vs Buy & Hold — BTC/ETH")
+    ax.set_xlabel("Trading Day")
+    ax.set_ylabel("Portfolio Value ($)")
+    ax.legend()
+    fig.tight_layout()
+    fig.savefig(str(out_path), dpi=150)
+    plt.close(fig)
+
+
+def _backtest_single(seed: int, exp: str | None) -> dict:
+    df = load_data()
+    train_df, test_df = split_data(df)
+    test_price, _ = df_to_arrays(test_df, INDICATORS)
+    bh_return = (test_price[-1, 0] / test_price[0, 0] - 1) * 100
+
+    out_dir = run_dir(VERSION, exp=exp, seed=seed if exp else None)
+    res = _backtest_one_window(train_df, test_df, out_dir, seed)
+    res["exp"] = exp
+
+    _print_one(res, header=f"[FinRL v1] exp={exp} seed={seed}", bh_return=bh_return)
+    chart_path = out_dir / "backtest.png"
+    _plot_single(res["values"], test_price, chart_path)
+    print(f"  Chart:          {chart_path}")
+
+    if exp is not None:
+        save_results(out_dir / "results.json", res)
+        print(f"  Results:        {out_dir / 'results.json'}")
+    return res
+
+
+def _backtest_walkforward(seed: int, exp: str) -> dict:
+    df = load_data()
+    per_window: list[dict] = []
+    chained_curve: list[float] = [INITIAL_CAPITAL]
+    last_capital = float(INITIAL_CAPITAL)
+
+    for w, (tr, te) in enumerate(iter_windows(df)):
+        out_dir = run_dir(VERSION, exp=exp, window=w, seed=seed)
+        if not (out_dir / "ppo_btc_eth.zip").exists():
+            print(f"  [warn] window {w} model missing at {out_dir} — skipping window")
+            continue
+        res = _backtest_one_window(tr, te, out_dir, seed)
+        res["window"] = w
+        save_results(out_dir / "results.json", res)
+        per_window.append(res)
+
+        curve = np.asarray(res["values"], dtype=np.float64)
+        scaled = curve * (last_capital / curve[0])
+        chained_curve.extend(scaled[1:].tolist())
+        last_capital = float(scaled[-1])
+
+    if not per_window:
+        raise SystemExit("No walk-forward window models found — train first with --walkforward.")
+
+    chained_metrics = _curve_metrics(chained_curve)
+    agg = {
+        "version": VERSION,
+        "exp": exp,
+        "seed": seed,
+        "walkforward": True,
+        "n_windows": len(per_window),
+        "trades": int(sum(r["trades"] for r in per_window)),
+        "turnover": float(sum(r["turnover"] for r in per_window)),
+        "time_in_market": float(np.mean([r["time_in_market"] for r in per_window])),
+        "values": chained_curve,
+        **chained_metrics,
+    }
+    agg_path = run_dir(VERSION, exp=exp) / f"walkforward_seed_{seed}.json"
+    save_results(agg_path, agg)
+
+    _print_one(agg, header=f"[FinRL v1] walk-forward exp={exp} seed={seed} ({len(per_window)} windows)")
+    print(f"  Aggregate:      {agg_path}")
+    return agg
+
+
+def backtest(seed: int = 0, exp: str | None = None, walkforward: bool = False) -> dict:
+    if walkforward:
+        if exp is None:
+            raise SystemExit("--walkforward requires --exp")
+        return _backtest_walkforward(seed, exp)
+    return _backtest_single(seed, exp)
+
+
 def main():
     args = parse_args()
-    backtest(seed=args.seed, exp=args.exp)
+    backtest(seed=args.seed, exp=args.exp, walkforward=args.walkforward)
 
 
 if __name__ == "__main__":
