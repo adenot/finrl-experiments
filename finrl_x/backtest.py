@@ -1,13 +1,27 @@
 """Backtest the FinRL-X-style PPO weight-allocator on the test set."""
 
+import argparse
+from pathlib import Path
+
 import numpy as np
 import matplotlib.pyplot as plt
 from stable_baselines3 import PPO
+
 from finrl_x.env_weight import WeightCryptoEnv
 from shared.data_utils import load_data, df_to_arrays, split_data, INDICATORS
+from shared.runs import run_dir, save_results
+
+VERSION = "finrl_x"
 
 
-def main():
+def parse_args():
+    p = argparse.ArgumentParser()
+    p.add_argument("--seed", type=int, default=0)
+    p.add_argument("--exp", type=str, default=None)
+    return p.parse_args()
+
+
+def backtest(seed: int = 0, exp: str | None = None) -> dict:
     df = load_data()
     train_df, test_df = split_data(df)
     test_price, test_tech = df_to_arrays(test_df, INDICATORS)
@@ -28,9 +42,10 @@ def main():
         sell_cost_pct=0.001,
     )
 
-    model = PPO.load("trained_models/finrl_x/ppo_btc_eth")
+    out_dir = run_dir(VERSION, exp=exp, seed=seed if exp else None)
+    model = PPO.load(str(out_dir / "ppo_btc_eth"))
 
-    state, _ = test_env.reset()
+    state, _ = test_env.reset(seed=seed)
     portfolio_values = [test_env.initial_cash]
     target_weights = []
 
@@ -45,8 +60,13 @@ def main():
     max_drawdown = _max_drawdown(portfolio_values)
     bh_return = (test_price[-1, 0] / test_price[0, 0] - 1) * 100
 
+    arr = np.asarray(portfolio_values, dtype=np.float64)
+    daily = np.diff(arr) / arr[:-1]
+    sharpe = float((daily.mean() / daily.std()) * np.sqrt(365)) if daily.std() > 0 else 0.0
+
     print(f"[FinRL-X] PPO return:    {total_return:+.2f}%")
     print(f"Buy & hold return:       {bh_return:+.2f}%")
+    print(f"Sharpe:                  {sharpe:.2f}")
     print(f"Max drawdown:            {max_drawdown:.2f}%")
     print(f"Final portfolio:         ${portfolio_values[-1]:,.0f}")
     print(f"Trades:                  {test_env.trade_count}")
@@ -73,8 +93,29 @@ def main():
     axes[1].grid(alpha=0.3)
 
     fig.tight_layout()
-    fig.savefig("trained_models/finrl_x/backtest.png", dpi=150)
-    print("Chart saved: trained_models/finrl_x/backtest.png")
+    chart_path = out_dir / "backtest.png"
+    fig.savefig(str(chart_path), dpi=150)
+    plt.close(fig)
+    print(f"Chart saved: {chart_path}")
+
+    results = {
+        "version": VERSION,
+        "exp": exp,
+        "seed": seed,
+        "total_return": float(total_return),
+        "sharpe": sharpe,
+        "max_drawdown": float(max_drawdown),
+        "final": float(portfolio_values[-1]),
+        "trades": int(test_env.trade_count),
+        "turnover": float(test_env.turnover),
+        "time_in_market": float(test_env.time_in_market),
+        "values": list(map(float, portfolio_values)),
+        "target_weights": list(map(float, target_weights)),
+    }
+    if exp is not None:
+        save_results(out_dir / "results.json", results)
+        print(f"Results saved: {out_dir / 'results.json'}")
+    return results
 
 
 def _max_drawdown(values):
@@ -87,6 +128,11 @@ def _max_drawdown(values):
         if dd > max_dd:
             max_dd = dd
     return max_dd
+
+
+def main():
+    args = parse_args()
+    backtest(seed=args.seed, exp=args.exp)
 
 
 if __name__ == "__main__":
