@@ -16,7 +16,51 @@ Baselines (test set Feb 2025 → Feb 2026, same data, same fees, same split):
 | FinRL-X (weight)    | +17.92% | 0.92   | 10.78%  | TBD        |
 | Buy & Hold          | −3.39%  | 0.15   | 57.16%  | 1          |
 
-*Turnover counter not yet wired up — Experiment 0 fixes that.
+*Turnover counter not yet wired up — Experiment 0 fixes that. The numbers
+above are from the original single seed and predate Phase 0 instrumentation;
+keep them as a historical reference. Phase 0's multi-seed measurements
+under 0.2 / 0.3 are now the authoritative noise/gap floors.*
+
+---
+
+## Current State
+
+Phase 0 (Instrumentation) has landed across four branches:
+`exp/0.1-trade-counting`, `exp/0.2-multi-seed`, `exp/0.3-walk-forward`,
+`exp/0.4-dashboard`.
+
+- **Trade-instrumentation (0.1)** — both envs now expose `trade_count`,
+  `turnover`, `time_in_market` on the terminal info dict and as live
+  attributes. A "trade" is any step whose largest |Δnotional| > 0.5% of
+  pre-step equity. Backtests + `compare.py` print these columns.
+- **Multi-seed harness (0.2)** — `train.py`/`backtest.py` accept
+  `--seed`/`--exp`; `compare.py --aggregate` reports mean ± std and
+  shaded equity bands. **Noise floor (3 seeds, single split):** v1
+  return σ ≈ ±19.5pp; FinRL-X return σ ≈ ±2.6pp — see 0.2 table.
+- **Walk-forward (0.3)** — `shared/walkforward.py` rolls 7 windows
+  (2y train / 6mo test / 6mo step). Both scripts accept
+  `--walkforward`. `compare.py --walkforward --exp <id>` aggregates
+  chained OOS curves. **Walk-forward gap:** MaxDD ~13% → ~48% on both
+  versions; FinRL-X return drops +2.02% → −4.25% and Sharpe 0.36 → 0.07.
+  See 0.3 table.
+- **Dashboard (0.4)** — `python -m report` writes [`report.md`](report.md)
+  and `report.png` (one 4-panel row per experiment: equity ±1σ, underwater,
+  weight track, rolling 90-day Sharpe). Runs in <5 s offline.
+
+**Bars to clear for Phase 1+:**
+- A v1 experiment must move return mean by **> 6pp** or Sharpe by **> 1.0**
+  to escape the single-seed noise band measured in 0.2.
+- A FinRL-X experiment must move return mean by **> 3pp** or Sharpe by
+  **> 0.4** for the same reason.
+- Phase 1 winners ultimately have to be confirmed on walk-forward; the
+  single-split table is the cheap pre-screen.
+
+**Proposed Phase 1 entry point:** **1.3 (turnover penalty).** Most direct
+knob on the "fewer trades" goal — both architectures over-trade on the
+single split (89 / 145 trades) and dramatically more on walk-forward
+(240 / 515). A `−κ · |Δw|` (or `−κ · |action|`) reward term should drop
+turnover ≥30% with negligible Sharpe impact at small κ; at large κ it
+becomes a B&H-or-cash gate. Plot the Pareto frontier per the roadmap.
 
 ---
 
