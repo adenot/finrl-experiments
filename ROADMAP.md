@@ -57,6 +57,21 @@ Add `compare.py --aggregate` to mean/std across seeds.
 **Why:** any single-seed result on RL is a coin flip.
 **Effort:** 2 hrs.
 
+#### Noise floor (3 seeds, exp=baseline, single-split test 2025-02 → 2026-02)
+
+| Strategy             | Return         | Sharpe       | MaxDD         | Trades        | Turnover ($)            | TimeInMkt     |
+|----------------------|----------------|--------------|---------------|---------------|-------------------------|---------------|
+| FinRL v1 (units)     | +3.42 ± 19.55% | 0.33 ± 1.15  | 12.95 ± 11.57%| 89.3 ± 69.8   | 1,924,661 ± 1,577,969   | 39.5 ± 27.0%  |
+| FinRL-X (weight)     | +2.02 ± 2.62%  | 0.36 ± 0.33  | 12.48 ± 6.66% | 144.7 ± 84.5  | 9,931,013 ± 5,206,149   | 100.0 ± 0.0%  |
+| Buy & Hold           | −3.39%         | 0.15         | 57.16%        | 1             | 1,000,000               | 100.0%        |
+
+**Noise floor read:** v1 is wildly seed-dependent (return σ ≈ 20pp; one seed
+holds cash, another over-trades). FinRL-X is far more stable (σ ≈ 2.6pp on
+return, σ ≈ 0.33 on Sharpe) — the softmax + log-return reward damps single-
+seed variance enough that small effects (1–2pp) should be readable. **Any v1
+result must clear ~6pp on return / ~1.0 on Sharpe to be distinguishable from
+seed noise; on FinRL-X the bar is ~3pp / ~0.4 Sharpe.**
+
 ### 0.3 — Walk-forward harness
 `shared/walkforward.py` that splits data into rolling (train, val, test)
 windows. Both train scripts accept `--window <n>` to train on window `n`.
@@ -64,6 +79,26 @@ Backtest concatenates per-window test segments.
 **Why:** a single 2025-02 split tells us almost nothing about the regime
 distribution we'd see in production.
 **Effort:** 4 hrs.
+
+#### Walk-forward gap (3 seeds, exp=wf-baseline, 7 windows × 6mo OOS chained 2023-01 → 2026-02; 30k timesteps per window)
+
+| Strategy             | Return         | Sharpe       | MaxDD         | Trades        | Turnover ($)             | TimeInMkt     |
+|----------------------|----------------|--------------|---------------|---------------|--------------------------|---------------|
+| FinRL v1 (units)     | +34.09 ± 21.62%| 0.45 ± 0.18  | 48.39 ± 3.70% | 240.3 ± 60.7  | 7,346,806 ± 1,140,779    | 68.7 ± 12.3%  |
+| FinRL-X (weight)     | −4.25 ± 4.50%  | 0.07 ± 0.04  | 48.19 ± 3.68% | 514.7 ± 98.0  | 23,255,280 ± 8,919,697   | 100.0 ± 0.0%  |
+| Buy & Hold (chained) | +167.79%       | 1.03         | 55.55%        | 1             | 1,000,000                | 100.0%        |
+
+**Gap vs single-split (0.2):**
+- **MaxDD blows out**: v1 12.95% → 48.39% (+35pp), FinRL-X 12.48% → 48.19% (+36pp). The single split sat through one mild test regime; the chained 2023→2026 OOS includes the 2024 BTC drawdown and exposes the agents.
+- **FinRL-X Sharpe collapses**: 0.36 → 0.07 (−0.29). On generalized data, the weight allocator no longer extracts signal — its return mean even goes negative (+2.02% → −4.25%).
+- **v1 looks "better" on return** (+3.42% → +34.09%) but variance is huge and it loses badly to B&H (+167.79% chained). Walk-forward exposes that v1's gain comes from being long during 2023/2024 bull, not policy skill — note Sharpe 0.45 vs B&H 1.03.
+- **Trades and turnover scale up roughly with the longer horizon** (5× more days OOS); per-day cadence is similar.
+
+**Read:** Both architectures are over-fit to single-split benign regimes.
+Future Phase 1+ wins must be measured on walk-forward OOS — single-split
+gains under ~6pp on v1 / ~3pp on FinRL-X (per noise floor in 0.2) are
+indistinguishable from seed luck. The first real bar to clear is "match
+B&H Sharpe on walk-forward" before claiming generalization.
 
 ### 0.4 — Performance dashboard
 One-shot `python -m report` that runs all promoted experiments across all

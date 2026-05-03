@@ -70,6 +70,9 @@ class CryptoEnv(gym.Env):
         self.time += 1
         price = self.price_array[self.time]
 
+        pre_step_total = float(self.total_asset)
+        pre_stocks = self.stocks.copy()
+
         # Scale actions
         scaled = actions * self.action_norm_vector
 
@@ -96,11 +99,28 @@ class CryptoEnv(gym.Env):
         self.gamma_return = self.gamma_return * self.gamma + reward
         self.cumu_return = self.total_asset / self.initial_cash
 
+        # Trade-instrumentation: |Δnotional| per asset after fills.
+        delta_notional = np.abs((self.stocks - pre_stocks) * price)
+        self.turnover += float(delta_notional.sum())
+        if pre_step_total > 0 and float(delta_notional.max()) > 0.005 * pre_step_total:
+            self.trade_count += 1
+        if float((self.stocks * price).sum()) > 1e-9:
+            self._steps_in_market += 1
+        self._steps_total += 1
+        self.time_in_market = self._steps_in_market / max(self._steps_total, 1)
+
         if done:
             reward = self.gamma_return
             self.episode_return = self.total_asset / self.initial_cash
 
-        return self._get_state(), reward, done, False, {}
+        info = {}
+        if done:
+            info = {
+                "trades": self.trade_count,
+                "turnover": self.turnover,
+                "time_in_market": self.time_in_market,
+            }
+        return self._get_state(), reward, done, False, info
 
     # ------------------------------------------------------------------
     def _reset_state(self):
@@ -110,6 +130,11 @@ class CryptoEnv(gym.Env):
         self.total_asset = self.cash
         self.episode_return = 0.0
         self.gamma_return = 0.0
+        self.trade_count = 0
+        self.turnover = 0.0
+        self.time_in_market = 0.0
+        self._steps_in_market = 0
+        self._steps_total = 0
 
     def _get_state(self):
         # Normalize relative to capital and fitted tech scale so the policy
