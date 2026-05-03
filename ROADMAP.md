@@ -57,6 +57,21 @@ Add `compare.py --aggregate` to mean/std across seeds.
 **Why:** any single-seed result on RL is a coin flip.
 **Effort:** 2 hrs.
 
+#### Noise floor (3 seeds, exp=baseline, single-split test 2025-02 → 2026-02)
+
+| Strategy             | Return         | Sharpe       | MaxDD         | Trades        | Turnover ($)            | TimeInMkt     |
+|----------------------|----------------|--------------|---------------|---------------|-------------------------|---------------|
+| FinRL v1 (units)     | +3.42 ± 19.55% | 0.33 ± 1.15  | 12.95 ± 11.57%| 89.3 ± 69.8   | 1,924,661 ± 1,577,969   | 39.5 ± 27.0%  |
+| FinRL-X (weight)     | +2.02 ± 2.62%  | 0.36 ± 0.33  | 12.48 ± 6.66% | 144.7 ± 84.5  | 9,931,013 ± 5,206,149   | 100.0 ± 0.0%  |
+| Buy & Hold           | −3.39%         | 0.15         | 57.16%        | 1             | 1,000,000               | 100.0%        |
+
+**Noise floor read:** v1 is wildly seed-dependent (return σ ≈ 20pp; one seed
+holds cash, another over-trades). FinRL-X is far more stable (σ ≈ 2.6pp on
+return, σ ≈ 0.33 on Sharpe) — the softmax + log-return reward damps single-
+seed variance enough that small effects (1–2pp) should be readable. **Any v1
+result must clear ~6pp on return / ~1.0 on Sharpe to be distinguishable from
+seed noise; on FinRL-X the bar is ~3pp / ~0.4 Sharpe.**
+
 ### 0.3 — Walk-forward harness
 `shared/walkforward.py` that splits data into rolling (train, val, test)
 windows. Both train scripts accept `--window <n>` to train on window `n`.

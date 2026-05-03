@@ -1,10 +1,21 @@
-"""Side-by-side comparison: FinRL v1 (units) vs FinRL-X (weight) on BTC/ETH test set."""
+"""Side-by-side comparison: FinRL v1 (units) vs FinRL-X (weight) on BTC/ETH test set.
+
+Two modes:
+  - default: load the baseline trained_models/<version>/ppo_btc_eth.zip and
+    print a single-row table per strategy.
+  - --aggregate --exp <id>: scan all seeds under each version's exp_<id>/,
+    aggregate metrics (mean ± std), and plot equity-curve mean ± 1σ band.
+"""
+
+import argparse
+from pathlib import Path
 
 import numpy as np
 import matplotlib.pyplot as plt
 from stable_baselines3 import PPO
 
 from shared.data_utils import load_data, df_to_arrays, split_data, INDICATORS
+from shared.runs import list_seed_dirs, load_results, run_dir
 from finrl_v1.env_crypto import CryptoEnv
 from finrl_x.env_weight import WeightCryptoEnv
 
@@ -12,6 +23,18 @@ from finrl_x.env_weight import WeightCryptoEnv
 INITIAL_CAPITAL = 1_000_000
 BUY_COST = 0.001
 SELL_COST = 0.001
+
+SCALAR_KEYS = ("total_return", "sharpe", "max_drawdown", "final",
+               "trades", "turnover", "time_in_market")
+
+
+def parse_args():
+    p = argparse.ArgumentParser()
+    p.add_argument("--exp", type=str, default=None,
+                   help="Experiment id. Required with --aggregate.")
+    p.add_argument("--aggregate", action="store_true",
+                   help="Aggregate over all seeds under exp_<id> for each version.")
+    return p.parse_args()
 
 
 def run_episode(env, model):
@@ -22,30 +45,55 @@ def run_episode(env, model):
         action, _ = model.predict(state, deterministic=True)
         state, _, done, _, _ = env.step(action)
         values.append(env.total_asset)
-    return np.array(values)
+    return np.array(values), {
+        "trades": int(getattr(env, "trade_count", 0)),
+        "turnover": float(getattr(env, "turnover", 0.0)),
+        "time_in_market": float(getattr(env, "time_in_market", 0.0)),
+    }
 
 
-def metrics(values: np.ndarray, label: str) -> dict:
+def metrics(values: np.ndarray, label: str, trade_stats: dict | None = None) -> dict:
     arr = np.asarray(values, dtype=np.float64)
     total_return = (arr[-1] / arr[0] - 1) * 100
     daily = np.diff(arr) / arr[:-1]
     if daily.std() > 0:
-        sharpe = (daily.mean() / daily.std()) * np.sqrt(365)  # crypto trades 365 days
+        sharpe = (daily.mean() / daily.std()) * np.sqrt(365)
     else:
         sharpe = 0.0
     peak = np.maximum.accumulate(arr)
     max_dd = ((peak - arr) / peak).max() * 100
+    stats = trade_stats or {}
     return {
         "label": label,
         "total_return": total_return,
         "sharpe": sharpe,
-        "max_dd": max_dd,
+        "max_drawdown": max_dd,
         "final": arr[-1],
         "values": arr,
+        "trades": int(stats.get("trades", 0)),
+        "turnover": float(stats.get("turnover", 0.0)),
+        "time_in_market": float(stats.get("time_in_market", 0.0)),
     }
 
 
-def main():
+def _print_baseline_table(rows):
+    print()
+    header = (f"{'Strategy':<26}{'Return':>10}{'Sharpe':>10}{'MaxDD':>10}"
+              f"{'Final $':>16}{'Trades':>9}{'Turnover':>14}{'TimeInMkt':>11}")
+    print(header)
+    print("-" * len(header))
+    for r in rows:
+        print(f"{r['label']:<26}"
+              f"{r['total_return']:>+9.2f}%"
+              f"{r['sharpe']:>10.2f}"
+              f"{r['max_drawdown']:>9.2f}%"
+              f"{r['final']:>16,.0f}"
+              f"{r['trades']:>9d}"
+              f"{r['turnover']:>13,.0f}$"
+              f"{r['time_in_market'] * 100:>10.1f}%")
+
+
+def _baseline_main():
     df = load_data()
     train_df, test_df = split_data(df)
     train_price, train_tech = df_to_arrays(train_df, INDICATORS)
@@ -72,29 +120,21 @@ def main():
     v1_model = PPO.load("trained_models/finrl_v1/ppo_btc_eth")
     v2_model = PPO.load("trained_models/finrl_x/ppo_btc_eth")
 
-    v1_vals = run_episode(v1_env, v1_model)
-    v2_vals = run_episode(v2_env, v2_model)
+    v1_vals, v1_stats = run_episode(v1_env, v1_model)
+    v2_vals, v2_stats = run_episode(v2_env, v2_model)
     bh_vals = np.array(
         [INITIAL_CAPITAL * test_price[i, 0] / test_price[0, 0]
          for i in range(len(test_price))]
     )
+    bh_stats = {"trades": 1, "turnover": float(INITIAL_CAPITAL), "time_in_market": 1.0}
 
     rows = [
-        metrics(v1_vals, "FinRL v1 (units-action)"),
-        metrics(v2_vals, "FinRL-X (weight-action)"),
-        metrics(bh_vals, "Buy & Hold"),
+        metrics(v1_vals, "FinRL v1 (units-action)", v1_stats),
+        metrics(v2_vals, "FinRL-X (weight-action)", v2_stats),
+        metrics(bh_vals, "Buy & Hold", bh_stats),
     ]
 
-    print()
-    header = f"{'Strategy':<26}{'Return':>10}{'Sharpe':>10}{'MaxDD':>10}{'Final $':>16}"
-    print(header)
-    print("-" * len(header))
-    for r in rows:
-        print(f"{r['label']:<26}"
-              f"{r['total_return']:>+9.2f}%"
-              f"{r['sharpe']:>10.2f}"
-              f"{r['max_dd']:>9.2f}%"
-              f"{r['final']:>16,.0f}")
+    _print_baseline_table(rows)
 
     fig, ax = plt.subplots(figsize=(12, 6))
     for r in rows:
@@ -109,6 +149,106 @@ def main():
     out = "trained_models/comparison.png"
     fig.savefig(out, dpi=150)
     print(f"\nChart saved: {out}")
+
+
+def _gather_seed_results(version: str, exp: str) -> list[dict]:
+    out = []
+    for seed_dir in list_seed_dirs(version, exp):
+        rj = seed_dir / "results.json"
+        if not rj.exists():
+            print(f"  [warn] {rj} missing — skipping {seed_dir.name}")
+            continue
+        out.append(load_results(rj))
+    return out
+
+
+def _print_aggregate_row(label, runs):
+    if not runs:
+        print(f"{label:<26}  (no results)")
+        return
+    arrs = {k: np.asarray([r[k] for r in runs], dtype=np.float64) for k in SCALAR_KEYS}
+
+    def fmt(k, suffix="", scale=1.0, fmt_str="{:+.2f}"):
+        m, s = arrs[k].mean() * scale, arrs[k].std(ddof=0) * scale
+        return f"{fmt_str.format(m)}±{fmt_str.format(s).lstrip('+')}{suffix}"
+
+    print(f"{label:<26}  "
+          f"return={fmt('total_return', suffix='%')}  "
+          f"sharpe={fmt('sharpe', fmt_str='{:.2f}')}  "
+          f"maxdd={fmt('max_drawdown', suffix='%', fmt_str='{:.2f}')}  "
+          f"trades={fmt('trades', fmt_str='{:.1f}')}  "
+          f"turnover={fmt('turnover', fmt_str='{:,.0f}')}$  "
+          f"tim={fmt('time_in_market', suffix='%', scale=100, fmt_str='{:.1f}')}  "
+          f"n={len(runs)}")
+
+
+def _aggregate_main(exp: str):
+    df = load_data()
+    _, test_df = split_data(df)
+    test_price, _ = df_to_arrays(test_df, INDICATORS)
+
+    out_root = Path("trained_models")
+    out_root.mkdir(parents=True, exist_ok=True)
+
+    print(f"\n=== Aggregate over seeds: exp={exp} ===")
+
+    series = {}
+    for version, label in [("finrl_v1", "FinRL v1 (units-action)"),
+                           ("finrl_x",  "FinRL-X (weight-action)")]:
+        runs = _gather_seed_results(version, exp)
+        _print_aggregate_row(label, runs)
+        if runs:
+            curves = [np.asarray(r["values"], dtype=np.float64) for r in runs]
+            min_len = min(len(c) for c in curves)
+            stack = np.stack([c[:min_len] for c in curves], axis=0)
+            series[label] = (stack.mean(axis=0), stack.std(axis=0, ddof=0))
+
+    # Buy & Hold for visual reference
+    bh = np.array(
+        [INITIAL_CAPITAL * test_price[i, 0] / test_price[0, 0]
+         for i in range(len(test_price))],
+        dtype=np.float64,
+    )
+    bh_metrics = metrics(bh, "Buy & Hold",
+                         {"trades": 1, "turnover": float(INITIAL_CAPITAL), "time_in_market": 1.0})
+    print(f"{'Buy & Hold':<26}  "
+          f"return={bh_metrics['total_return']:+.2f}%  "
+          f"sharpe={bh_metrics['sharpe']:.2f}  "
+          f"maxdd={bh_metrics['max_drawdown']:.2f}%  "
+          f"trades=1  "
+          f"turnover={INITIAL_CAPITAL:,.0f}$  "
+          f"tim=100.0%  n=1")
+
+    fig, ax = plt.subplots(figsize=(12, 6))
+    for label, (mean, std) in series.items():
+        x = np.arange(len(mean))
+        ax.plot(x, mean, label=label, linewidth=1.5)
+        ax.fill_between(x, mean - std, mean + std, alpha=0.2)
+    if series:
+        any_mean = next(iter(series.values()))[0]
+        bh_truncated = bh[: len(any_mean)]
+        ax.plot(np.arange(len(bh_truncated)), bh_truncated,
+                label="Buy & Hold", linewidth=1.2, linestyle="--", color="gray")
+    ax.set_xlabel("Trading day (test set)")
+    ax.set_ylabel("Portfolio Value ($)")
+    ax.set_title(f"BTC/ETH — exp={exp} — mean ± 1σ over seeds")
+    ax.legend()
+    ax.grid(alpha=0.3)
+    fig.tight_layout()
+    out_path = out_root / f"comparison_{exp}.png"
+    fig.savefig(str(out_path), dpi=150)
+    plt.close(fig)
+    print(f"\nChart saved: {out_path}")
+
+
+def main():
+    args = parse_args()
+    if args.aggregate:
+        if args.exp is None:
+            raise SystemExit("--aggregate requires --exp")
+        _aggregate_main(args.exp)
+    else:
+        _baseline_main()
 
 
 if __name__ == "__main__":
