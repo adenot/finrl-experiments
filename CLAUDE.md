@@ -73,14 +73,71 @@ The same `data_utils` and the same train/test split feed both, so backtest delta
 
 ## Current State
 
-Both v1 and FinRL-X PPO baselines train and backtest end-to-end. Next priorities:
+Both v1 and FinRL-X PPO baselines train and backtest end-to-end. The full experiment plan
+lives in `ROADMAP.md` — read it before proposing new work.
 
-1. Run all three: `python -m finrl_v1.train && python -m finrl_x.train && python -m compare`
-2. Try SAC (often better for continuous action spaces) — drop-in for PPO in either `train.py`
-3. Reward shaping in v1: penalize drawdowns, reward Sharpe ratio (FinRL-X already uses log return, which is compounding-natural)
-4. Add more features: funding rates, on-chain metrics, order book data
-5. Walk-forward validation instead of single train/test split
-6. Ensemble multiple algorithms
+## Running experiments
+
+`ROADMAP.md` is the source of truth for what's worth running and in what order. Default
+sprint order: instrumentation → reward shaping → action-space → algorithm → features →
+benchmarks → robustness.
+
+### Workflow per experiment
+
+1. **Read `ROADMAP.md`**, pick the experiment, note its ID (e.g. `1.3 — Turnover penalty`).
+2. **Create a branch**: `git checkout -b exp/<id>-<short-name>` (e.g. `exp/1.3-turnover-penalty`).
+   One experiment per branch — never mix.
+3. **Implement against both `finrl_v1` and `finrl_x`** unless the experiment is explicitly
+   flagged "v1-only" or "X-only" in the roadmap. Symmetry is the whole point of having
+   parallel implementations.
+4. **Vary one thing at a time.** Don't bundle a reward change with a hyperparameter change.
+   If two things both look promising, branch each separately.
+5. **Train at least 3 seeds.** Append `--seed N` (added in Experiment 0.2) and run per
+   seed, saving to `trained_models/<version>/exp_<id>/seed_<N>/`.
+6. **Backtest** with the matching `python -m <version>.backtest --exp <id>` flag (also
+   added in 0.2). Each seed's metrics get logged to `trained_models/<version>/exp_<id>/results.json`.
+7. **Aggregate**: `python -m compare --exp <id> --aggregate` prints mean ± std per metric
+   across seeds and writes `trained_models/comparison_<id>.png`.
+8. **Decide promotion** using the ROADMAP rule: an experiment wins only if it improves
+   ≥2 of {Sharpe, MaxDD, Trades/yr} without hurting the third by more than its noise band.
+   Pure return wins are suspect.
+9. **Record results** in `ROADMAP.md` under the experiment's heading: a one-row metrics
+   table (mean ± std across seeds) for v1, FinRL-X, and the baseline. Note whether
+   it was promoted.
+10. **If promoted**, merge to `main`, add a row to `compare.py`'s row list, and tag the
+    commit `exp-<id>`. If not promoted, leave the branch unmerged (don't delete — the
+    code is the audit trail).
+
+### Quick commands
+
+```bash
+source .venv/bin/activate
+
+# Baseline (always available — sanity check)
+python -m finrl_v1.train && python -m finrl_v1.backtest
+python -m finrl_x.train  && python -m finrl_x.backtest
+python -m compare
+
+# Per-experiment (after Experiment 0.2 lands the seed/exp flags)
+python -m finrl_v1.train     --exp 1.3 --seed 0
+python -m finrl_x.train      --exp 1.3 --seed 0
+python -m finrl_v1.backtest  --exp 1.3 --seed 0
+python -m finrl_x.backtest   --exp 1.3 --seed 0
+python -m compare            --exp 1.3 --aggregate
+```
+
+### What NOT to do
+
+- Don't tune hyperparameters before reward and action shape are right. Optuna sweeps in
+  Phase 3 only — sweeping noise produces lookbacked-in winners.
+- Don't add features (Phase 4) before the agent demonstrably uses the features it
+  already has. If reward shaping doesn't move metrics, more features won't either.
+- Don't compare against Buy & Hold alone. Add the Phase 5 benchmarks (50/50, vol-target,
+  momentum) so we know what we're really fighting.
+- Don't trust a single test split. Walk-forward (Experiment 0.3) before claiming any
+  result is robust.
+- Don't share env code across `finrl_v1` and `finrl_x` — copy-paste-modify is correct
+  here. The point of the layout is independent evolution per architecture.
 
 ## Important Notes
 
