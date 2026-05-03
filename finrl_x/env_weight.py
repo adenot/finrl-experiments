@@ -80,6 +80,8 @@ class WeightCryptoEnv(gym.Env):
             self.episode_return = 0.0
             return self._get_state(), 0.0, True, False, {"bankrupt": True}
 
+        pre_stocks = self.stocks.copy()
+
         target_dollars = target_w * total_value
         current_dollars = self.stocks * price
         delta = target_dollars - current_dollars
@@ -109,8 +111,26 @@ class WeightCryptoEnv(gym.Env):
         self.total_asset = new_value
         self.episode_return = self.total_asset / self.initial_cash
 
+        # Trade-instrumentation: |Δnotional| per asset after fills, measured
+        # against pre-step equity (the same denominator the trade decision used).
+        delta_notional = np.abs((self.stocks - pre_stocks) * price)
+        self.turnover += float(delta_notional.sum())
+        if total_value > 0 and float(delta_notional.max()) > 0.005 * total_value:
+            self.trade_count += 1
+        if float((self.stocks * price).sum()) > 1e-9:
+            self._steps_in_market += 1
+        self._steps_total += 1
+        self.time_in_market = self._steps_in_market / max(self._steps_total, 1)
+
         done = self.time >= self.max_step
-        return self._get_state(), reward, done, False, {}
+        info = {}
+        if done:
+            info = {
+                "trades": self.trade_count,
+                "turnover": self.turnover,
+                "time_in_market": self.time_in_market,
+            }
+        return self._get_state(), reward, done, False, info
 
     # ------------------------------------------------------------------
     def _action_to_weights(self, action: np.ndarray) -> np.ndarray:
@@ -136,6 +156,11 @@ class WeightCryptoEnv(gym.Env):
         self.stocks = np.zeros(self.crypto_num, dtype=np.float64)
         self.total_asset = self.cash
         self.episode_return = 0.0
+        self.trade_count = 0
+        self.turnover = 0.0
+        self.time_in_market = 0.0
+        self._steps_in_market = 0
+        self._steps_total = 0
 
     def _get_state(self):
         price = self.price_array[self.time]

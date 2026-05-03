@@ -49,6 +49,9 @@ def main():
     print(f"Buy & hold return:       {bh_return:+.2f}%")
     print(f"Max drawdown:            {max_drawdown:.2f}%")
     print(f"Final portfolio:         ${portfolio_values[-1]:,.0f}")
+    print(f"Trades:                  {test_env.trade_count}")
+    print(f"Turnover:                ${test_env.turnover:,.0f}")
+    print(f"Time in market:          {test_env.time_in_market * 100:.1f}%")
 
     fig, axes = plt.subplots(2, 1, figsize=(12, 7), sharex=True,
                              gridspec_kw={"height_ratios": [3, 1]})
