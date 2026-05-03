@@ -1,0 +1,130 @@
+"""CryptoEnv — single or multi-asset RL trading environment.
+
+Adapted from FinRL's env_multiple_crypto.py with minor cleanup.
+Expects config dict with:
+    price_array: np.ndarray of shape (timesteps, num_assets)
+    tech_array:  np.ndarray of shape (timesteps, num_assets * num_indicators)
+"""
+
+from __future__ import annotations
+
+import gymnasium as gym
+import numpy as np
+from gymnasium import spaces
+
+
+class CryptoEnv(gym.Env):
+    metadata = {"render_modes": []}
+
+    def __init__(
+        self,
+        config: dict,
+        lookback: int = 1,
+        initial_capital: float = 1e6,
+        buy_cost_pct: float = 1e-3,
+        sell_cost_pct: float = 1e-3,
+        gamma: float = 0.99,
+    ):
+        super().__init__()
+        self.lookback = lookback
+        self.initial_total_asset = initial_capital
+        self.initial_cash = initial_capital
+        self.buy_cost_pct = buy_cost_pct
+        self.sell_cost_pct = sell_cost_pct
+        self.gamma = gamma
+
+        self.price_array = config["price_array"]
+        self.tech_array = config["tech_array"]
+        self.crypto_num = self.price_array.shape[1]
+        self.max_step = self.price_array.shape[0] - lookback - 1
+
+        # Per-feature tech scale (fit on train; reused at eval/backtest).
+        self.tech_scale = config.get("tech_scale")
+        if self.tech_scale is None:
+            scale = np.max(np.abs(self.tech_array), axis=0)
+            self.tech_scale = np.where(scale > 1e-6, scale, 1.0)
+
+        # Reference price used for stock-fraction normalization in the state.
+        self.price_ref = self.price_array[0].copy()
+
+        # Gym spaces
+        self.state_dim = 1 + (self.crypto_num + self.tech_array.shape[1]) * lookback
+        self.action_dim = self.crypto_num
+        self.observation_space = spaces.Box(
+            low=-np.inf, high=np.inf, shape=(self.state_dim,), dtype=np.float32
+        )
+        self.action_space = spaces.Box(
+            low=-1.0, high=1.0, shape=(self.action_dim,), dtype=np.float32
+        )
+
+        self._generate_action_normalizer()
+        self._reset_state()
+
+    # ------------------------------------------------------------------
+    def reset(self, *, seed=None, options=None):
+        super().reset(seed=seed)
+        self._reset_state()
+        return self._get_state(), {}
+
+    def step(self, actions):
+        self.time += 1
+        price = self.price_array[self.time]
+
+        # Scale actions
+        scaled = actions * self.action_norm_vector
+
+        # Sell first
+        for i in np.where(scaled < 0)[0]:
+            if price[i] > 0:
+                sell_qty = min(self.stocks[i], -scaled[i])
+                self.stocks[i] -= sell_qty
+                self.cash += price[i] * sell_qty * (1 - self.sell_cost_pct)
+
+        # Then buy
+        for i in np.where(scaled > 0)[0]:
+            if price[i] > 0:
+                buy_qty = min(
+                    self.cash // (price[i] * (1 + self.buy_cost_pct)), scaled[i]
+                )
+                self.stocks[i] += buy_qty
+                self.cash -= price[i] * buy_qty * (1 + self.buy_cost_pct)
+
+        done = self.time == self.max_step
+        next_total = self.cash + (self.stocks * price).sum()
+        reward = (next_total - self.total_asset) * 2**-16
+        self.total_asset = next_total
+        self.gamma_return = self.gamma_return * self.gamma + reward
+        self.cumu_return = self.total_asset / self.initial_cash
+
+        if done:
+            reward = self.gamma_return
+            self.episode_return = self.total_asset / self.initial_cash
+
+        return self._get_state(), reward, done, False, {}
+
+    # ------------------------------------------------------------------
+    def _reset_state(self):
+        self.time = self.lookback - 1
+        self.cash = self.initial_cash
+        self.stocks = np.zeros(self.crypto_num, dtype=np.float32)
+        self.total_asset = self.cash
+        self.episode_return = 0.0
+        self.gamma_return = 0.0
+
+    def _get_state(self):
+        # Normalize relative to capital and fitted tech scale so the policy
+        # sees inputs at unit-ish magnitude regardless of asset price level.
+        invested_frac = self.stocks * self.price_ref / self.initial_cash
+        state = np.hstack((self.cash / self.initial_cash, invested_frac))
+        for i in range(self.lookback):
+            tech_i = self.tech_array[self.time - i] / self.tech_scale
+            state = np.hstack((state, tech_i)).astype(np.float32)
+        return state
+
+    def _generate_action_normalizer(self):
+        # |action|=1 corresponds to trading ~10% of initial capital per asset,
+        # so a fully invested portfolio sits around |action|≈10 (well within
+        # the tails of a Gaussian policy).
+        price_0 = self.price_array[0]
+        max_trade_value = self.initial_cash * 0.1 / self.crypto_num
+        self.action_norm_vector = max_trade_value / price_0

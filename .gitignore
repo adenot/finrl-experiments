@@ -1,0 +1,10 @@
+.venv
+__pycache__/
+*.pyc
+.DS_Store
+
+# Trained model artifacts (regenerable)
+trained_models/
+
+# Stray backtest images at repo root
+/backtest_result.png

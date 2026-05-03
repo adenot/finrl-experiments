@@ -1,0 +1,152 @@
+"""WeightCryptoEnv — FinRL-X-style weight-centric trading environment.
+
+The agent emits a raw action vector in [-1, 1]^N. We append an implicit
+zero logit for the cash slot and softmax to obtain a target weight
+simplex w = (w_1, ..., w_N, w_cash) with sum=1 and all weights in [0, 1].
+
+Each step the executor rebalances the portfolio toward the target weights
+at the current close, charging proportional transaction costs on the
+notional traded. This mirrors FinRL-X's weight-centric architecture: the
+policy expresses *desired allocation*, not trade quantities — execution
+is a pure function of (current state, target weights).
+
+Reward is the per-step log return of total equity, which is the natural
+choice for a multi-step compounding allocator (sum of log returns over
+the episode = log of final/initial equity).
+"""
+
+from __future__ import annotations
+
+import gymnasium as gym
+import numpy as np
+from gymnasium import spaces
+
+
+class WeightCryptoEnv(gym.Env):
+    metadata = {"render_modes": []}
+
+    def __init__(
+        self,
+        config: dict,
+        lookback: int = 1,
+        initial_capital: float = 1e6,
+        buy_cost_pct: float = 1e-3,
+        sell_cost_pct: float = 1e-3,
+        reward_scaling: float = 1.0,
+    ):
+        super().__init__()
+        self.lookback = lookback
+        self.initial_cash = initial_capital
+        self.buy_cost_pct = buy_cost_pct
+        self.sell_cost_pct = sell_cost_pct
+        self.reward_scaling = reward_scaling
+
+        self.price_array = config["price_array"]
+        self.tech_array = config["tech_array"]
+        self.crypto_num = self.price_array.shape[1]
+        self.max_step = self.price_array.shape[0] - lookback - 1
+
+        self.tech_scale = config.get("tech_scale")
+        if self.tech_scale is None:
+            scale = np.max(np.abs(self.tech_array), axis=0)
+            self.tech_scale = np.where(scale > 1e-6, scale, 1.0)
+
+        # State = [cash_w, asset_w_1..N, tech * lookback]
+        self.state_dim = 1 + self.crypto_num + self.tech_array.shape[1] * lookback
+        self.action_dim = self.crypto_num
+
+        self.observation_space = spaces.Box(
+            low=-np.inf, high=np.inf, shape=(self.state_dim,), dtype=np.float32
+        )
+        self.action_space = spaces.Box(
+            low=-1.0, high=1.0, shape=(self.action_dim,), dtype=np.float32
+        )
+
+        self._reset_state()
+
+    # ------------------------------------------------------------------
+    def reset(self, *, seed=None, options=None):
+        super().reset(seed=seed)
+        self._reset_state()
+        return self._get_state(), {}
+
+    def step(self, action):
+        self.time += 1
+        price = self.price_array[self.time]
+
+        target_w = self._action_to_weights(action)  # asset weights only
+        total_value = self.cash + float((self.stocks * price).sum())
+        if total_value <= 0:
+            self.episode_return = 0.0
+            return self._get_state(), 0.0, True, False, {"bankrupt": True}
+
+        target_dollars = target_w * total_value
+        current_dollars = self.stocks * price
+        delta = target_dollars - current_dollars
+
+        # Sell first (frees cash), then buy.
+        for i in np.where(delta < 0)[0]:
+            if price[i] > 0:
+                sell_qty = min(self.stocks[i], -delta[i] / price[i])
+                self.stocks[i] -= sell_qty
+                self.cash += price[i] * sell_qty * (1 - self.sell_cost_pct)
+
+        for i in np.where(delta > 0)[0]:
+            if price[i] > 0:
+                # Cap by available cash net of fee.
+                max_buy_dollars = self.cash / (1 + self.buy_cost_pct)
+                buy_dollars = min(delta[i], max_buy_dollars)
+                if buy_dollars <= 0:
+                    continue
+                buy_qty = buy_dollars / price[i]
+                self.stocks[i] += buy_qty
+                self.cash -= buy_dollars * (1 + self.buy_cost_pct)
+
+        new_value = self.cash + float((self.stocks * price).sum())
+        # Log-return reward — compounding-friendly, scale-invariant.
+        reward = float(np.log(max(new_value, 1e-9) / max(self.total_asset, 1e-9)))
+        reward *= self.reward_scaling
+        self.total_asset = new_value
+        self.episode_return = self.total_asset / self.initial_cash
+
+        done = self.time >= self.max_step
+        return self._get_state(), reward, done, False, {}
+
+    # ------------------------------------------------------------------
+    def _action_to_weights(self, action: np.ndarray) -> np.ndarray:
+        """Map raw action ∈ [-1,1]^N to a target asset-weight vector summing to <=1.
+
+        We append a zero logit for cash, softmax the (N+1)-dim vector, then
+        return the first N entries as the asset weights. Cash weight is
+        implicit (1 - sum(asset weights)).
+        """
+        action = np.asarray(action, dtype=np.float64)
+        # Scale up the action range so softmax can produce confident allocations.
+        # action ∈ [-1, 1] is too peaky around 0 after softmax (uniform-ish);
+        # scaling by 4 gives a useful dynamic range.
+        logits = np.concatenate([action * 4.0, [0.0]])
+        logits = logits - logits.max()
+        w = np.exp(logits)
+        w = w / w.sum()
+        return w[: self.crypto_num]
+
+    def _reset_state(self):
+        self.time = self.lookback - 1
+        self.cash = float(self.initial_cash)
+        self.stocks = np.zeros(self.crypto_num, dtype=np.float64)
+        self.total_asset = self.cash
+        self.episode_return = 0.0
+
+    def _get_state(self):
+        price = self.price_array[self.time]
+        total_value = self.cash + float((self.stocks * price).sum())
+        if total_value <= 0:
+            total_value = 1.0
+        cash_w = self.cash / total_value
+        asset_w = (self.stocks * price) / total_value
+
+        state = np.hstack(([cash_w], asset_w))
+        for i in range(self.lookback):
+            tech_i = self.tech_array[self.time - i] / self.tech_scale
+            state = np.hstack((state, tech_i))
+        return state.astype(np.float32)
