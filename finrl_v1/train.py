@@ -20,6 +20,9 @@ def parse_args():
     p.add_argument("--seed", type=int, default=0)
     p.add_argument("--exp", type=str, default=None)
     p.add_argument("--total-timesteps", type=int, default=100_000)
+    p.add_argument("--decision-freq", type=int, default=1,
+                   help="Days held per env.step (1 = daily, 7 = weekly). "
+                        "Macro-step cadence for swing-style decisions.")
     p.add_argument("--walkforward", action="store_true",
                    help="Train one model per walk-forward window. Requires --exp.")
     return p.parse_args()
@@ -27,7 +30,7 @@ def parse_args():
 
 def _train_one_window(train_df: pd.DataFrame, test_df: pd.DataFrame,
                       out_dir: Path, seed: int, total_timesteps: int,
-                      tag: str) -> None:
+                      tag: str, decision_freq: int = 1) -> None:
     train_price, train_tech = df_to_arrays(train_df, INDICATORS)
     test_price, test_tech = df_to_arrays(test_df, INDICATORS)
 
@@ -35,6 +38,7 @@ def _train_one_window(train_df: pd.DataFrame, test_df: pd.DataFrame,
         config={"price_array": train_price, "tech_array": train_tech},
         lookback=1, initial_capital=1_000_000,
         buy_cost_pct=0.001, sell_cost_pct=0.001,
+        decision_freq=decision_freq,
     )
     train_env.reset(seed=seed)
 
@@ -46,6 +50,7 @@ def _train_one_window(train_df: pd.DataFrame, test_df: pd.DataFrame,
         },
         lookback=1, initial_capital=1_000_000,
         buy_cost_pct=0.001, sell_cost_pct=0.001,
+        decision_freq=decision_freq,
     )
     eval_env.reset(seed=seed)
 
@@ -66,14 +71,16 @@ def _train_one_window(train_df: pd.DataFrame, test_df: pd.DataFrame,
         gamma=0.99, verbose=1, seed=seed,
     )
 
-    print(f"[FinRL v1] {tag}: training on {train_price.shape[0]} timesteps...")
+    print(f"[FinRL v1] {tag}: training on {train_price.shape[0]} timesteps"
+          f" (decision_freq={decision_freq})...")
     model.learn(total_timesteps=total_timesteps, callback=eval_callback)
     model.save(str(out_dir / "ppo_btc_eth"))
     print(f"  saved → {out_dir / 'ppo_btc_eth'}.zip")
 
 
 def train(seed: int = 0, exp: str | None = None,
-          total_timesteps: int = 100_000, walkforward: bool = False) -> None:
+          total_timesteps: int = 100_000, walkforward: bool = False,
+          decision_freq: int = 1) -> None:
     df = load_data()
 
     if walkforward:
@@ -82,20 +89,23 @@ def train(seed: int = 0, exp: str | None = None,
         for w, (tr, te) in enumerate(iter_windows(df)):
             out_dir = run_dir(VERSION, exp=exp, window=w, seed=seed)
             tag = f"exp={exp} window={w} seed={seed}"
-            _train_one_window(tr, te, out_dir, seed, total_timesteps, tag)
+            _train_one_window(tr, te, out_dir, seed, total_timesteps, tag,
+                              decision_freq=decision_freq)
         return
 
     train_df, test_df = split_data(df)
     out_dir = run_dir(VERSION, exp=exp, seed=seed if exp else None)
     tag = f"exp={exp} seed={seed}" if exp else "baseline"
-    _train_one_window(train_df, test_df, out_dir, seed, total_timesteps, tag)
+    _train_one_window(train_df, test_df, out_dir, seed, total_timesteps, tag,
+                      decision_freq=decision_freq)
 
 
 def main():
     args = parse_args()
     train(seed=args.seed, exp=args.exp,
           total_timesteps=args.total_timesteps,
-          walkforward=args.walkforward)
+          walkforward=args.walkforward,
+          decision_freq=args.decision_freq)
 
 
 if __name__ == "__main__":

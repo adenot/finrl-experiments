@@ -33,6 +33,7 @@ class WeightCryptoEnv(gym.Env):
         buy_cost_pct: float = 1e-3,
         sell_cost_pct: float = 1e-3,
         reward_scaling: float = 1.0,
+        decision_freq: int = 1,
     ):
         super().__init__()
         self.lookback = lookback
@@ -40,6 +41,10 @@ class WeightCryptoEnv(gym.Env):
         self.buy_cost_pct = buy_cost_pct
         self.sell_cost_pct = sell_cost_pct
         self.reward_scaling = reward_scaling
+        # Macro-step cadence: policy decides every `decision_freq` days and
+        # holds the position over the intervening days. decision_freq=1 is
+        # the original daily-rebalance behavior.
+        self.decision_freq = max(1, int(decision_freq))
 
         self.price_array = config["price_array"]
         self.tech_array = config["tech_array"]
@@ -71,10 +76,12 @@ class WeightCryptoEnv(gym.Env):
         return self._get_state(), {}
 
     def step(self, action):
+        # Advance to the decision bar and rebalance against its prices.
         self.time += 1
         price = self.price_array[self.time]
 
         target_w = self._action_to_weights(action)  # asset weights only
+        pre_step_equity = float(self.total_asset)
         total_value = self.cash + float((self.stocks * price).sum())
         if total_value <= 0:
             self.episode_return = 0.0
@@ -104,22 +111,41 @@ class WeightCryptoEnv(gym.Env):
                 self.stocks[i] += buy_qty
                 self.cash -= buy_dollars * (1 + self.buy_cost_pct)
 
-        new_value = self.cash + float((self.stocks * price).sum())
-        # Log-return reward — compounding-friendly, scale-invariant.
-        reward = float(np.log(max(new_value, 1e-9) / max(self.total_asset, 1e-9)))
-        reward *= self.reward_scaling
-        self.total_asset = new_value
-        self.episode_return = self.total_asset / self.initial_cash
-
-        # Trade-instrumentation: |Δnotional| per asset after fills, measured
-        # against pre-step equity (the same denominator the trade decision used).
+        # Trade-instrumentation: turnover and trade-fire happen at the
+        # rebalance bar, not on the intermediate hold days.
         delta_notional = np.abs((self.stocks - pre_stocks) * price)
         self.turnover += float(delta_notional.sum())
         if total_value > 0 and float(delta_notional.max()) > 0.005 * total_value:
             self.trade_count += 1
+
+        # Record equity at the rebalance bar before any forward holding.
+        post_rebalance_value = self.cash + float((self.stocks * price).sum())
+        self.daily_values.append(post_rebalance_value)
         if float((self.stocks * price).sum()) > 1e-9:
             self._steps_in_market += 1
         self._steps_total += 1
+
+        # Hold the position for (decision_freq - 1) more daily bars without
+        # rebalancing, so the macro-step covers `decision_freq` real days.
+        held = 1
+        while held < self.decision_freq and self.time < self.max_step:
+            self.time += 1
+            held += 1
+            price = self.price_array[self.time]
+            held_value = self.cash + float((self.stocks * price).sum())
+            self.daily_values.append(held_value)
+            if float((self.stocks * price).sum()) > 1e-9:
+                self._steps_in_market += 1
+            self._steps_total += 1
+
+        new_value = self.cash + float((self.stocks * price).sum())
+        # Log-return reward over the full macro-step — compounding-friendly,
+        # scale-invariant. With decision_freq>1 this is the realized N-day
+        # return for the decision, which is the right credit-assignment signal.
+        reward = float(np.log(max(new_value, 1e-9) / max(pre_step_equity, 1e-9)))
+        reward *= self.reward_scaling
+        self.total_asset = new_value
+        self.episode_return = self.total_asset / self.initial_cash
         self.time_in_market = self._steps_in_market / max(self._steps_total, 1)
 
         done = self.time >= self.max_step
@@ -161,6 +187,10 @@ class WeightCryptoEnv(gym.Env):
         self.time_in_market = 0.0
         self._steps_in_market = 0
         self._steps_total = 0
+        # Per-day equity trail — one entry per underlying bar the env touches,
+        # so downstream Sharpe/MaxDD remain in daily resolution regardless of
+        # decision_freq. The opening value seeds the curve.
+        self.daily_values = [float(self.initial_cash)]
 
     def _get_state(self):
         price = self.price_array[self.time]

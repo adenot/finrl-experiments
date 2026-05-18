@@ -145,3 +145,8 @@ python -m compare            --exp 1.3 --aggregate
 - v1's `action_norm_vector` is set so |action|=1 trades ~10% of initial capital per asset. FinRL-X has no per-asset trade cap — the policy can target any weight in the simplex.
 - Transaction costs are 0.1% buy/sell (10 bps each side, 20 bps round-trip). Real BTC/ETH-direct round-trip is closer to 20–40 bps; bump for conservative results.
 - Both envs are spot-only (no shorts). FinRL-X's softmax over a non-negative simplex enforces this naturally; v1 enforces it via `min(self.stocks[i], -scaled[i])` on the sell path.
+- **Macro-stepping (`decision_freq`)**: both envs accept `decision_freq: int = 1`. When N>1, each `env.step` rebalances at the decision bar then holds the position for N-1 more daily bars before returning — reward is the realized N-day return. The env exposes `env.daily_values` (one entry per underlying daily bar) so backtest/Sharpe/MaxDD remain in daily resolution regardless of N. Backtest must pass `--decision-freq N` matching the value used at training time.
+
+## Goal (current)
+
+**Swing-trading signal generation, not autonomous trading.** A human reads the agent's output and acts. That means: low trade count, decisive cash/long flips, drawdowns a human can stomach holding through, interpretable timing. Continuous fine-grained rebalancing is *worse* than a sparser, more decisive policy even if the equity curves are similar — so favour experiments that reduce trade count / increase signal clarity over those that merely add return.

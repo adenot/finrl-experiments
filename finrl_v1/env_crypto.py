@@ -24,6 +24,7 @@ class CryptoEnv(gym.Env):
         buy_cost_pct: float = 1e-3,
         sell_cost_pct: float = 1e-3,
         gamma: float = 0.99,
+        decision_freq: int = 1,
     ):
         super().__init__()
         self.lookback = lookback
@@ -32,6 +33,9 @@ class CryptoEnv(gym.Env):
         self.buy_cost_pct = buy_cost_pct
         self.sell_cost_pct = sell_cost_pct
         self.gamma = gamma
+        # Macro-step cadence: policy decides every `decision_freq` days and
+        # holds the resulting position over the intervening days.
+        self.decision_freq = max(1, int(decision_freq))
 
         self.price_array = config["price_array"]
         self.tech_array = config["tech_array"]
@@ -67,6 +71,7 @@ class CryptoEnv(gym.Env):
         return self._get_state(), {}
 
     def step(self, actions):
+        # Advance to the decision bar and trade at its prices.
         self.time += 1
         price = self.price_array[self.time]
 
@@ -92,21 +97,36 @@ class CryptoEnv(gym.Env):
                 self.stocks[i] += buy_qty
                 self.cash -= price[i] * buy_qty * (1 + self.buy_cost_pct)
 
-        done = self.time == self.max_step
-        next_total = self.cash + (self.stocks * price).sum()
-        reward = (next_total - self.total_asset) * 2**-16
-        self.total_asset = next_total
-        self.gamma_return = self.gamma_return * self.gamma + reward
-        self.cumu_return = self.total_asset / self.initial_cash
-
-        # Trade-instrumentation: |Δnotional| per asset after fills.
+        # Trade-instrumentation captured at the rebalance bar.
         delta_notional = np.abs((self.stocks - pre_stocks) * price)
         self.turnover += float(delta_notional.sum())
         if pre_step_total > 0 and float(delta_notional.max()) > 0.005 * pre_step_total:
             self.trade_count += 1
+
+        post_rebalance_value = float(self.cash + (self.stocks * price).sum())
+        self.daily_values.append(post_rebalance_value)
         if float((self.stocks * price).sum()) > 1e-9:
             self._steps_in_market += 1
         self._steps_total += 1
+
+        # Hold the position for the remaining (decision_freq - 1) days.
+        held = 1
+        while held < self.decision_freq and self.time < self.max_step:
+            self.time += 1
+            held += 1
+            price = self.price_array[self.time]
+            held_value = float(self.cash + (self.stocks * price).sum())
+            self.daily_values.append(held_value)
+            if float((self.stocks * price).sum()) > 1e-9:
+                self._steps_in_market += 1
+            self._steps_total += 1
+
+        done = self.time >= self.max_step
+        next_total = float(self.cash + (self.stocks * price).sum())
+        reward = (next_total - self.total_asset) * 2**-16
+        self.total_asset = next_total
+        self.gamma_return = self.gamma_return * self.gamma + reward
+        self.cumu_return = self.total_asset / self.initial_cash
         self.time_in_market = self._steps_in_market / max(self._steps_total, 1)
 
         if done:
@@ -135,6 +155,10 @@ class CryptoEnv(gym.Env):
         self.time_in_market = 0.0
         self._steps_in_market = 0
         self._steps_total = 0
+        # Per-day equity trail — one entry per underlying bar the env touches,
+        # so Sharpe/MaxDD computed downstream stay in daily resolution even
+        # when decision_freq > 1.
+        self.daily_values = [float(self.initial_cash)]
 
     def _get_state(self):
         # Normalize relative to capital and fitted tech scale so the policy

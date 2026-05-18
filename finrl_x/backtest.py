@@ -21,6 +21,8 @@ def parse_args():
     p = argparse.ArgumentParser()
     p.add_argument("--seed", type=int, default=0)
     p.add_argument("--exp", type=str, default=None)
+    p.add_argument("--decision-freq", type=int, default=1,
+                   help="Must match the value used at training time.")
     p.add_argument("--walkforward", action="store_true")
     return p.parse_args()
 
@@ -51,7 +53,8 @@ def _curve_metrics(values: list[float] | np.ndarray) -> dict:
 
 
 def _backtest_one_window(train_df: pd.DataFrame, test_df: pd.DataFrame,
-                         out_dir: Path, seed: int) -> dict:
+                         out_dir: Path, seed: int,
+                         decision_freq: int = 1) -> dict:
     _, train_tech = df_to_arrays(train_df, INDICATORS)
     test_price, test_tech = df_to_arrays(test_df, INDICATORS)
     train_tech_max = np.max(np.abs(train_tech), axis=0)
@@ -61,11 +64,11 @@ def _backtest_one_window(train_df: pd.DataFrame, test_df: pd.DataFrame,
         config={"price_array": test_price, "tech_array": test_tech, "tech_scale": tech_scale},
         lookback=1, initial_capital=INITIAL_CAPITAL,
         buy_cost_pct=0.001, sell_cost_pct=0.001,
+        decision_freq=decision_freq,
     )
 
     model = PPO.load(str(out_dir / "ppo_btc_eth"))
     state, _ = test_env.reset(seed=seed)
-    portfolio_values = [test_env.initial_cash]
     target_weights = []
 
     done = False
@@ -73,16 +76,20 @@ def _backtest_one_window(train_df: pd.DataFrame, test_df: pd.DataFrame,
         action, _ = model.predict(state, deterministic=True)
         target_weights.append(float(test_env._action_to_weights(action)[0]))
         state, _, done, _, _ = test_env.step(action)
-        portfolio_values.append(test_env.total_asset)
+
+    # Daily-resolution equity trail (one entry per underlying bar) so the
+    # curve and Sharpe stay comparable across decision_freq values.
+    portfolio_values = list(map(float, test_env.daily_values))
 
     res = _curve_metrics(portfolio_values)
     res.update({
         "version": VERSION,
         "seed": seed,
+        "decision_freq": int(decision_freq),
         "trades": int(test_env.trade_count),
         "turnover": float(test_env.turnover),
         "time_in_market": float(test_env.time_in_market),
-        "values": list(map(float, portfolio_values)),
+        "values": portfolio_values,
         "target_weights": target_weights,
     })
     return res
@@ -111,7 +118,21 @@ def _plot_single(values, target_weights, test_price, out_path: Path) -> None:
     axes[0].set_title("FinRL-X (weight-centric) — PPO vs Buy & Hold — BTC/ETH")
     axes[0].set_ylabel("Portfolio Value ($)")
     axes[0].legend()
-    axes[1].plot(target_weights, color="tab:orange", linewidth=1)
+    # When decision_freq > 1 the policy emits one weight per macro-step but
+    # the equity curve is daily — repeat each weight to keep the x-axes
+    # aligned (a "stairstep" target_weight track).
+    n_days = max(len(values) - 1, 1)
+    if target_weights:
+        repeats = max(1, n_days // len(target_weights))
+        tw_daily = np.repeat(np.asarray(target_weights), repeats)
+        # Pad the tail to match if integer division left it short.
+        if len(tw_daily) < n_days:
+            tw_daily = np.concatenate([tw_daily,
+                                       np.full(n_days - len(tw_daily), tw_daily[-1])])
+        tw_daily = tw_daily[:n_days]
+    else:
+        tw_daily = np.zeros(n_days)
+    axes[1].plot(tw_daily, color="tab:orange", linewidth=1)
     axes[1].set_ylabel("BTC/ETH target weight")
     axes[1].set_xlabel("Trading Day")
     axes[1].set_ylim(-0.05, 1.05)
@@ -121,17 +142,19 @@ def _plot_single(values, target_weights, test_price, out_path: Path) -> None:
     plt.close(fig)
 
 
-def _backtest_single(seed: int, exp: str | None) -> dict:
+def _backtest_single(seed: int, exp: str | None, decision_freq: int = 1) -> dict:
     df = load_data()
     train_df, test_df = split_data(df)
     test_price, _ = df_to_arrays(test_df, INDICATORS)
     bh_return = (test_price[-1, 0] / test_price[0, 0] - 1) * 100
 
     out_dir = run_dir(VERSION, exp=exp, seed=seed if exp else None)
-    res = _backtest_one_window(train_df, test_df, out_dir, seed)
+    res = _backtest_one_window(train_df, test_df, out_dir, seed,
+                               decision_freq=decision_freq)
     res["exp"] = exp
 
-    _print_one(res, header=f"[FinRL-X] exp={exp} seed={seed}", bh_return=bh_return)
+    _print_one(res, header=f"[FinRL-X] exp={exp} seed={seed} freq={decision_freq}",
+               bh_return=bh_return)
     chart_path = out_dir / "backtest.png"
     _plot_single(res["values"], res["target_weights"], test_price, chart_path)
     print(f"  Chart:          {chart_path}")
@@ -142,7 +165,7 @@ def _backtest_single(seed: int, exp: str | None) -> dict:
     return res
 
 
-def _backtest_walkforward(seed: int, exp: str) -> dict:
+def _backtest_walkforward(seed: int, exp: str, decision_freq: int = 1) -> dict:
     df = load_data()
     per_window: list[dict] = []
     chained_curve: list[float] = [INITIAL_CAPITAL]
@@ -153,7 +176,8 @@ def _backtest_walkforward(seed: int, exp: str) -> dict:
         if not (out_dir / "ppo_btc_eth.zip").exists():
             print(f"  [warn] window {w} model missing at {out_dir} — skipping window")
             continue
-        res = _backtest_one_window(tr, te, out_dir, seed)
+        res = _backtest_one_window(tr, te, out_dir, seed,
+                                   decision_freq=decision_freq)
         res["window"] = w
         save_results(out_dir / "results.json", res)
         per_window.append(res)
@@ -171,6 +195,7 @@ def _backtest_walkforward(seed: int, exp: str) -> dict:
         "version": VERSION,
         "exp": exp,
         "seed": seed,
+        "decision_freq": int(decision_freq),
         "walkforward": True,
         "n_windows": len(per_window),
         "trades": int(sum(r["trades"] for r in per_window)),
@@ -187,17 +212,19 @@ def _backtest_walkforward(seed: int, exp: str) -> dict:
     return agg
 
 
-def backtest(seed: int = 0, exp: str | None = None, walkforward: bool = False) -> dict:
+def backtest(seed: int = 0, exp: str | None = None, walkforward: bool = False,
+             decision_freq: int = 1) -> dict:
     if walkforward:
         if exp is None:
             raise SystemExit("--walkforward requires --exp")
-        return _backtest_walkforward(seed, exp)
-    return _backtest_single(seed, exp)
+        return _backtest_walkforward(seed, exp, decision_freq=decision_freq)
+    return _backtest_single(seed, exp, decision_freq=decision_freq)
 
 
 def main():
     args = parse_args()
-    backtest(seed=args.seed, exp=args.exp, walkforward=args.walkforward)
+    backtest(seed=args.seed, exp=args.exp, walkforward=args.walkforward,
+             decision_freq=args.decision_freq)
 
 
 if __name__ == "__main__":

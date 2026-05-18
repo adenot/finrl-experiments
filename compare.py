@@ -27,6 +27,15 @@ SELL_COST = 0.001
 SCALAR_KEYS = ("total_return", "sharpe", "max_drawdown", "final",
                "trades", "turnover", "time_in_market")
 
+# Promoted experiments — see ROADMAP. Each entry is rendered as an extra
+# row in `python -m compare` against the same test split. Single-seed
+# row; for multi-seed mean ± σ, use `python -m compare --aggregate --exp <id>`.
+# Tuple shape: (label, version, exp_id, seed, decision_freq).
+PROMOTED = [
+    ("v1 N=7 (2.4)",  "finrl_v1", "2.4-N7", 0, 7),
+    ("FinRL-X N=3 (2.4)", "finrl_x",  "2.4-N3", 0, 3),
+]
+
 
 def parse_args():
     p = argparse.ArgumentParser()
@@ -137,6 +146,24 @@ def _baseline_main():
         metrics(v2_vals, "FinRL-X (weight-action)", v2_stats),
         metrics(bh_vals, "Buy & Hold", bh_stats),
     ]
+
+    # Promoted experiments — single-seed snapshot for the baseline table.
+    for label, ver, exp_id, seed, freq in PROMOTED:
+        model_path = run_dir(ver, exp=exp_id, seed=seed) / "ppo_btc_eth"
+        if not model_path.with_suffix(".zip").exists():
+            print(f"  [warn] {label}: model not on disk at {model_path}.zip — skipping")
+            continue
+        env_cls = CryptoEnv if ver == "finrl_v1" else WeightCryptoEnv
+        env = env_cls(
+            config=common_cfg, lookback=1, initial_capital=INITIAL_CAPITAL,
+            buy_cost_pct=BUY_COST, sell_cost_pct=SELL_COST,
+            decision_freq=freq,
+        )
+        model = PPO.load(str(model_path))
+        vals, stats = run_episode(env, model)
+        # Use the env's daily trail so Sharpe/MaxDD stay daily-resolution.
+        vals = np.asarray(env.daily_values, dtype=np.float64)
+        rows.append(metrics(vals, label, stats))
 
     _print_baseline_table(rows)
 
