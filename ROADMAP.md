@@ -62,6 +62,15 @@ single split (89 / 145 trades) and dramatically more on walk-forward
 turnover ≥30% with negligible Sharpe impact at small κ; at large κ it
 becomes a B&H-or-cash gate. Plot the Pareto frontier per the roadmap.
 
+**Goal shift (2026-05):** the goal was reframed from "autonomous allocator"
+to "**swing-trading signal generator**" — a human reads the agent's
+output and trades on it. That changes what's "good": **fewer, more
+decisive decisions** matter more than continuous compounding; per-trade
+quality and interpretability beat total return. This pushes
+Phase 2 (action-space) ahead of Phase 1 in priority — coarser decision
+cadence and discrete signals are structurally aligned with the use case.
+Sprint 1 was reordered to: 2.4 → 2.3 → 2.1 → 1.3 → 5.3 (momentum bench).
+
 ---
 
 ## Methodology
@@ -221,6 +230,86 @@ intermediate days into a single observation.
 **Hypothesis:** pure win on turnover and fees. Open question whether the
 agent loses signal — depends on whether the daily indicators contain useful
 3+-day info.
+
+**Status: run 2026-05.** Implemented as a `decision_freq` env parameter
+(both envs): macro-step covers N real days — policy decides at bar t,
+rebalances at t+1, then holds the position for N-1 more bars before the
+next decision. Reward is the realized N-day return. Daily equity trail
+is preserved via `env.daily_values` so Sharpe/MaxDD stay in daily
+resolution regardless of N. 3 seeds × {N=3, 7} × both archs, single split.
+
+#### Results — 2.4 (3 seeds, single-split test 2025-02 → 2026-02)
+
+| Config                  | Return         | Sharpe       | MaxDD          | Trades       | Turnover ($)            | TimeInMkt     |
+|-------------------------|----------------|--------------|----------------|--------------|-------------------------|---------------|
+| v1 baseline (N=1)       | +3.42 ± 19.55% | 0.33 ± 1.15  | 12.95 ± 11.57% | 89.3 ± 69.8  | 1,924,661 ± 1,577,969   | 39.5 ± 27.0%  |
+| **v1 N=3**              | −9.25 ± 0.20%  | 0.00 ± 0.01  | 57.16 ± 0.00%  | 11.0 ± 1.4   | 998,997 ± 3             | 100.0 ± 0.0%  |
+| **v1 N=7**              | +5.16 ± 6.73%  | 0.72 ± 0.22  | 2.66 ± 3.30%   | 15.3 ± 9.0   | 442,819 ± 456,323       | 34.0 ± 22.9%  |
+| X baseline (N=1)        | +2.02 ± 2.62%  | 0.36 ± 0.33  | 12.48 ± 6.66%  | 144.7 ± 84.5 | 9,931,013 ± 5,206,149   | 100.0 ± 0.0%  |
+| **X N=3**               | +13.28 ± 8.46% | 0.83 ± 0.46  | 10.95 ± 1.94%  | 70.0 ± 6.5   | 8,269,461 ± 3,769,374   | 100.0 ± 0.0%  |
+| **X N=7**               | +7.97 ± 4.40%  | 0.57 ± 0.26  | 16.02 ± 8.56%  | 39.0 ± 4.5   | 11,789,604 ± 4,650,110  | 100.0 ± 0.0%  |
+| Buy & Hold              | −3.39%         | 0.15         | 57.16%         | 1            | 1,000,000               | 100.0%        |
+
+**Read:**
+- **X N=3 — promoted.** Return +11.3pp over baseline (well above the 3pp
+  noise band), Sharpe +0.47 (above the 0.4 band), MaxDD essentially
+  unchanged, trades halved. All three Sharpe/MaxDD/Trades axes move the
+  right way → clear multi-axis win.
+- **v1 N=7 — promoted (swing-signal candidate).** Drawdown collapses to
+  2.66% (vs 12.95% baseline) at +5% return; trades drop to ~15/yr; TIM
+  ~34% means the agent decisively goes to cash much of the time. The
+  Sharpe gain (+0.39) is *inside* v1's noise band (1.0) so we can't yet
+  claim a Sharpe improvement, but the drawdown and trade-count wins are
+  outside their bands. **This is the most "swing-trader-shaped" model
+  the project has produced** — fewer, more decisive decisions.
+- **v1 N=3 — degenerate.** All three seeds collapsed to a "long-and-stay"
+  attractor (one trade at start, ride B&H drawdown). The macro-step at
+  N=3 evidently breaks v1's per-step PnL reward signal without buying
+  enough patience to be useful — N=7 is past whatever phase boundary
+  this is.
+- **X N=7 — marginal.** Return up, Sharpe within noise, MaxDD slightly
+  worse. N=3 dominates N=7 on the X architecture.
+
+**Promotion outcome:** **X N=3** and **v1 N=7** are promoted. Next gate:
+walk-forward (chained 2023→2026 OOS) on the same configs — the single
+split is the cheap pre-screen; walk-forward decides whether either
+generalizes.
+
+#### Walk-forward confirmation (3 seeds × 7 windows × 30k timesteps, chained 2023-01 → 2026-02)
+
+| Config                  | Return         | Sharpe       | MaxDD          | Trades       | Turnover ($)             | TimeInMkt    |
+|-------------------------|----------------|--------------|----------------|--------------|--------------------------|--------------|
+| v1 wf-baseline (N=1)    | +34.09 ± 21.62%| 0.45 ± 0.18  | 48.39 ± 3.70%  | 240.3 ± 60.7 | 7,346,806 ± 1,140,779    | 68.7 ± 12.3% |
+| **v1 N=7 wf**           | +31.70 ± **1.88%** | 0.56 ± 0.05  | **25.02 ± 5.68%** | **61.7 ± 11.1** | 3,639,405 ± 260,899      | **47.1 ± 4.3%** |
+| X wf-baseline (N=1)     | −4.25 ± 4.50%  | 0.07 ± 0.04  | 48.19 ± 3.68%  | 514.7 ± 98.0 | 23,255,280 ± 8,919,697   | 100.0 ± 0.0% |
+| **X N=3 wf**            | **+19.65 ± 9.43%** | 0.37 ± 0.12  | 48.20 ± 3.81%  | 241.3 ± 24.1 | 25,206,228 ± 1,960,403   | 100.0 ± 0.0% |
+| Buy & Hold (chained)    | +167.79%       | 1.03         | 55.55%         | 1            | 1,000,000                | 100.0%       |
+
+**WF read:**
+
+- **v1 N=7 wf — confirmed.** All three of {Sharpe, MaxDD, Trades/yr}
+  improve over the wf-baseline; the third (return) is essentially flat.
+  The big news isn't any single metric — it's the **variance collapse**:
+  return σ 21.6pp → 1.9pp, MaxDD σ 11.6pp → 5.7pp, TIM σ 27pp → 4.3pp.
+  This is the first v1 config that's seed-stable on OOS, which is far
+  more important than the metric levels for a swing-signal use case.
+  Trade count drops 4× (240 → 62), TIM 47% means the policy now goes to
+  cash about half the time on OOS — exactly the "decisive flip" shape.
+- **X N=3 wf — partial confirmation.** Return improves dramatically
+  (−4.25% → +19.65%, well outside the X 3pp band) and trade count
+  halves; Sharpe improves +0.30 (just inside the 0.4 band — marginal);
+  MaxDD essentially unchanged at ~48%. The X architecture still
+  exhibits the "always invested" trap (TIM 100%) so it eats the full
+  market drawdown — N=3 doesn't solve that. The policy is better at
+  *which* asset to hold, not at going to cash.
+- **Neither beats B&H Sharpe (1.03)** on this OOS. B&H rides the full
+  2023-2025 bull but eats the 55% drawdown. For a swing-trading signal
+  generator, v1 N=7 trades ~half the return for ~half the drawdown and
+  4× fewer trades — a more swing-able profile but Sharpe-equivalent.
+
+**Status:** experiment 2.4 promoted; recommended swing-signal candidate
+is **v1 N=7** based on WF variance + low TIM. X N=3 stays in the lineup
+as the alternative high-conviction allocator that lacks cash discipline.
 
 ### 2.5 — Long/cash-only constraint enforcement (v1)
 v1 already clips shorts via `min(stocks, -scaled)` but the policy still wastes

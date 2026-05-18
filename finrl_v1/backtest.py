@@ -21,6 +21,8 @@ def parse_args():
     p = argparse.ArgumentParser()
     p.add_argument("--seed", type=int, default=0)
     p.add_argument("--exp", type=str, default=None)
+    p.add_argument("--decision-freq", type=int, default=1,
+                   help="Must match the value used at training time.")
     p.add_argument("--walkforward", action="store_true",
                    help="Backtest each walk-forward window on its own test segment, "
                         "then concat into a single OOS curve. Requires --exp.")
@@ -53,7 +55,8 @@ def _curve_metrics(values: list[float] | np.ndarray) -> dict:
 
 
 def _backtest_one_window(train_df: pd.DataFrame, test_df: pd.DataFrame,
-                         out_dir: Path, seed: int) -> dict:
+                         out_dir: Path, seed: int,
+                         decision_freq: int = 1) -> dict:
     """Backtest one (train_df, test_df) pair: train_df is used only to fit
     tech_scale; test_df is replayed under the model loaded from out_dir."""
     _, train_tech = df_to_arrays(train_df, INDICATORS)
@@ -65,26 +68,30 @@ def _backtest_one_window(train_df: pd.DataFrame, test_df: pd.DataFrame,
         config={"price_array": test_price, "tech_array": test_tech, "tech_scale": tech_scale},
         lookback=1, initial_capital=INITIAL_CAPITAL,
         buy_cost_pct=0.001, sell_cost_pct=0.001,
+        decision_freq=decision_freq,
     )
 
     model = PPO.load(str(out_dir / "ppo_btc_eth"))
     state, _ = test_env.reset(seed=seed)
-    portfolio_values = [test_env.initial_total_asset]
 
     done = False
     while not done:
         action, _ = model.predict(state, deterministic=True)
         state, _, done, _, _ = test_env.step(action)
-        portfolio_values.append(test_env.total_asset)
+
+    # Use the env's per-day equity trail so Sharpe/MaxDD stay in daily
+    # resolution regardless of decision_freq.
+    portfolio_values = list(map(float, test_env.daily_values))
 
     res = _curve_metrics(portfolio_values)
     res.update({
         "version": VERSION,
         "seed": seed,
+        "decision_freq": int(decision_freq),
         "trades": int(test_env.trade_count),
         "turnover": float(test_env.turnover),
         "time_in_market": float(test_env.time_in_market),
-        "values": list(map(float, portfolio_values)),
+        "values": portfolio_values,
     })
     return res
 
@@ -117,17 +124,19 @@ def _plot_single(values: list[float], test_price: np.ndarray, out_path: Path) ->
     plt.close(fig)
 
 
-def _backtest_single(seed: int, exp: str | None) -> dict:
+def _backtest_single(seed: int, exp: str | None, decision_freq: int = 1) -> dict:
     df = load_data()
     train_df, test_df = split_data(df)
     test_price, _ = df_to_arrays(test_df, INDICATORS)
     bh_return = (test_price[-1, 0] / test_price[0, 0] - 1) * 100
 
     out_dir = run_dir(VERSION, exp=exp, seed=seed if exp else None)
-    res = _backtest_one_window(train_df, test_df, out_dir, seed)
+    res = _backtest_one_window(train_df, test_df, out_dir, seed,
+                               decision_freq=decision_freq)
     res["exp"] = exp
 
-    _print_one(res, header=f"[FinRL v1] exp={exp} seed={seed}", bh_return=bh_return)
+    _print_one(res, header=f"[FinRL v1] exp={exp} seed={seed} freq={decision_freq}",
+               bh_return=bh_return)
     chart_path = out_dir / "backtest.png"
     _plot_single(res["values"], test_price, chart_path)
     print(f"  Chart:          {chart_path}")
@@ -138,7 +147,7 @@ def _backtest_single(seed: int, exp: str | None) -> dict:
     return res
 
 
-def _backtest_walkforward(seed: int, exp: str) -> dict:
+def _backtest_walkforward(seed: int, exp: str, decision_freq: int = 1) -> dict:
     df = load_data()
     per_window: list[dict] = []
     chained_curve: list[float] = [INITIAL_CAPITAL]
@@ -149,7 +158,8 @@ def _backtest_walkforward(seed: int, exp: str) -> dict:
         if not (out_dir / "ppo_btc_eth.zip").exists():
             print(f"  [warn] window {w} model missing at {out_dir} — skipping window")
             continue
-        res = _backtest_one_window(tr, te, out_dir, seed)
+        res = _backtest_one_window(tr, te, out_dir, seed,
+                                   decision_freq=decision_freq)
         res["window"] = w
         save_results(out_dir / "results.json", res)
         per_window.append(res)
@@ -167,6 +177,7 @@ def _backtest_walkforward(seed: int, exp: str) -> dict:
         "version": VERSION,
         "exp": exp,
         "seed": seed,
+        "decision_freq": int(decision_freq),
         "walkforward": True,
         "n_windows": len(per_window),
         "trades": int(sum(r["trades"] for r in per_window)),
@@ -183,17 +194,19 @@ def _backtest_walkforward(seed: int, exp: str) -> dict:
     return agg
 
 
-def backtest(seed: int = 0, exp: str | None = None, walkforward: bool = False) -> dict:
+def backtest(seed: int = 0, exp: str | None = None, walkforward: bool = False,
+             decision_freq: int = 1) -> dict:
     if walkforward:
         if exp is None:
             raise SystemExit("--walkforward requires --exp")
-        return _backtest_walkforward(seed, exp)
-    return _backtest_single(seed, exp)
+        return _backtest_walkforward(seed, exp, decision_freq=decision_freq)
+    return _backtest_single(seed, exp, decision_freq=decision_freq)
 
 
 def main():
     args = parse_args()
-    backtest(seed=args.seed, exp=args.exp, walkforward=args.walkforward)
+    backtest(seed=args.seed, exp=args.exp, walkforward=args.walkforward,
+             decision_freq=args.decision_freq)
 
 
 if __name__ == "__main__":
