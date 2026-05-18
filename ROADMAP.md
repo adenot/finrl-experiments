@@ -202,6 +202,65 @@ files are incompatible with the new env (observation-space shape
 changed from 1-asset to 2-asset). Old trained_models/ artifacts kept
 for reference but `compare.py` will warn-and-skip them.
 
+#### 2.4 RL winners re-validated on 2-asset data (3 seeds, single + walk-forward)
+
+Same configs as the original 2.4 promotion (v1 N=7, X N=3), same
+hyperparameters, fresh training on the BTC + ETH dataset.
+
+Single-split (test 2025-02-12 → 2026-05-14, 457 days):
+
+| Strategy             | Return         | Sharpe       | MaxDD          | Trades       | TIM          |
+|----------------------|---------------:|-------------:|---------------:|-------------:|-------------:|
+| **v1 N=7 (2-asset)** | +15.26 ± 10.65%| 0.50 ± 0.16  | 50.90 ± 8.59%  | 46.7 ± 8.5   | 100% ± 0%    |
+| X N=3 (2-asset)      | −6.63 ± 8.31%  | 0.17 ± 0.13  | 50.81 ± 2.57%  | 118.0 ± 13.9 | 100% ± 0%    |
+| Momentum L=90 F=7    | +39.22%        | **0.85**     | 31.85%         | 8            | 35.9%        |
+| Buy & Hold BTC       | −17.20%        | −0.11        | 49.74%         | 1            | 100%         |
+
+Walk-forward (chained 2023-01 → 2026-02, 1140 days, 7 windows):
+
+| Strategy             | Return         | Sharpe       | MaxDD          | Trades       | TIM          |
+|----------------------|---------------:|-------------:|---------------:|-------------:|-------------:|
+| **v1 N=7 wf**        | +94.34 ± 3.60% | **0.94 ± 0.03** | **23.72 ± 1.63%** | 134.0 ± 4.3  | 86.6 ± 2.5%  |
+| X N=3 wf             | +69.01 ± 14.33%| 0.60 ± 0.08  | 41.33 ± 1.97%  | 361.7 ± 11.8 | 100% ± 0%    |
+| Momentum L=90 F=7    | +187.56%       | 0.95         | 40.26%         | 36           | 42.9%        |
+| Momentum L=365 F=7   | +201.04%       | 0.99         | 33.18%         | 10           | 25.6%        |
+| Buy & Hold BTC       | +358.49%       | **1.19**     | 50.43%         | 1            | 100%         |
+
+**Read on 2-asset re-validation:**
+
+- **v1 N=7 walk-forward improved meaningfully on the new data**:
+  Sharpe 0.56 → **0.94**, return ±21.6pp σ → ±3.6pp σ, MaxDD 25%
+  → 23.7%. v1 now matches momentum on Sharpe (0.94 ≈ 0.95) with
+  **lower drawdown** (23.7% vs 40.3%). 134 trades is 4× momentum's 36
+  but still tractable. The 2-asset data apparently lets v1 learn a
+  more stable policy.
+- **v1 N=7 single-split is mediocre**: Sharpe 0.50, MaxDD 51%. Either
+  the recent test regime is bad for v1, or 100k timesteps isn't
+  enough to fit the 2-asset state well (single-split trains on a
+  shorter window). Walk-forward gives the more reliable picture.
+- **X N=3 broke on 2-asset data**: single-split loses money,
+  WF Sharpe 0.60 with 362 trades and 100% TIM. The softmax allocator
+  apparently can't decide between BTC and ETH cleanly and just churns.
+  X N=3 should not be promoted on 2-asset.
+- **No single strategy strictly dominates.** Momentum L=90 wins on
+  trade count and TIM (more swing-friendly); v1 N=7 wins on drawdown
+  and seed-stability. **Buy & Hold of BTC alone beats every active
+  strategy on Sharpe (1.19)** on this OOS — the chained 2023→2026
+  period is dominated by a strong BTC bull. Active strategies win on
+  *drawdown*, not return.
+- **For a swing-signal trader who can't stomach 50% drawdowns**, v1 N=7
+  + momentum L=90 are complementary: hold a position only when both
+  agree, sit out when they disagree. That would mechanically reduce
+  drawdown further at the cost of some return. Worth a "consensus"
+  experiment.
+
+**Updated production recommendation:**
+- **Momentum L=90 F=7** remains the clearest, simplest swing-signal —
+  best Sharpe + lowest trade count on single-split.
+- **v1 N=7** is a credible complement — same WF Sharpe with materially
+  lower drawdown and tight seed variance. Higher trade count but
+  human-actionable.
+
 ---
 
 ## Phase 1 — Reward shaping (cheapest wins, biggest leverage on Goal)
