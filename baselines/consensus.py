@@ -51,6 +51,9 @@ def parse_args():
     p.add_argument("--v1-seed", type=int, default=0)
     p.add_argument("--v1-freq", type=int, default=7,
                    help="Must match decision_freq used at training time.")
+    p.add_argument("--mode", choices=["strict", "loose"], default="strict",
+                   help="strict = both agree or cash. loose = either directional "
+                        "is fine, only direct BTC-vs-ETH contradiction forces cash.")
     p.add_argument("--exp", type=str, default=None,
                    help="Output exp id. Default = consensus-v1N7-momL{lb}F{f}")
     p.add_argument("--walkforward", action="store_true")
@@ -128,7 +131,29 @@ def v1_signals(price_array: np.ndarray, tech_array: np.ndarray,
 
 # ----- consensus simulator -----------------------------------------------
 
-def simulate_consensus(price_array: np.ndarray, mom_sigs: list, v1_sigs: list, freq: int) -> dict:
+def _consensus_decision(m: str, v: str, mode: str) -> str:
+    """Combine two signals (BTC/ETH/cash) into a consensus action.
+
+    strict: both must agree; otherwise cash.
+    loose:  the directional one wins as long as there is no direct
+            BTC-vs-ETH contradiction. cash + directional → take the
+            directional. BTC vs ETH (or vice versa) → cash.
+    """
+    if mode == "strict":
+        return m if m == v else "cash"
+    # loose
+    if m == v:
+        return m
+    if m == "cash":
+        return v
+    if v == "cash":
+        return m
+    # m and v are both directional but disagree (BTC vs ETH).
+    return "cash"
+
+
+def simulate_consensus(price_array: np.ndarray, mom_sigs: list, v1_sigs: list,
+                       freq: int, mode: str = "strict") -> dict:
     """Trade the consensus signal weekly. mom_sigs and v1_sigs share decision days."""
     n_days, n_assets = price_array.shape
     cash = float(INITIAL_CAPITAL)
@@ -159,10 +184,7 @@ def simulate_consensus(price_array: np.ndarray, mom_sigs: list, v1_sigs: list, f
         # Now at decision bar; compute consensus and rebalance.
         m = mom_dict.get(t, "cash")
         v = v1_dict.get(t, "cash")
-        if m == v:
-            decision = m
-        else:
-            decision = "cash"
+        decision = _consensus_decision(m, v, mode)
         consensus_track.append(decision)
 
         target_w = np.zeros(n_assets, dtype=np.float64)
@@ -280,7 +302,7 @@ def _run_single(args, exp_id: str) -> dict:
     model = PPO.load(str(model_path))
     v1_sigs = v1_signals(test_price, test_tech, tech_scale, model, args.v1_freq)
 
-    sim = simulate_consensus(test_price, mom_sigs, v1_sigs, args.v1_freq)
+    sim = simulate_consensus(test_price, mom_sigs, v1_sigs, args.v1_freq, mode=args.mode)
     res = _curve_metrics(sim["values"])
     res.update({
         "version": VERSION, "exp": exp_id, "seed": 0,
@@ -340,7 +362,7 @@ def _run_walkforward(args, exp_id: str) -> dict:
 
         model = PPO.load(str(model_path))
         v1_sigs = v1_signals(test_price, test_tech, tech_scale, model, args.v1_freq)
-        sim = simulate_consensus(test_price, mom_sigs, v1_sigs, args.v1_freq)
+        sim = simulate_consensus(test_price, mom_sigs, v1_sigs, args.v1_freq, mode=args.mode)
 
         curve = np.asarray(sim["values"], dtype=np.float64)
         scale = last_capital / curve[0]
@@ -374,7 +396,8 @@ def _run_walkforward(args, exp_id: str) -> dict:
 
 def main():
     args = parse_args()
-    exp_id = args.exp or f"consensus-v1N{args.v1_freq}-momL{args.mom_lookback}F{args.mom_freq}"
+    suffix = "" if args.mode == "strict" else f"-{args.mode}"
+    exp_id = args.exp or f"consensus{suffix}-v1N{args.v1_freq}-momL{args.mom_lookback}F{args.mom_freq}"
     if args.walkforward:
         _run_walkforward(args, exp_id)
     else:
