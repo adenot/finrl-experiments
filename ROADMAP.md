@@ -315,8 +315,62 @@ alone dominate there.
 **Open variants worth a follow-up experiment:**
 - *Loose-consensus* (majority with cash tie-break): at least one strategy
   directional, no contradiction. Should preserve more upside.
+  **→ Tested 2026-05, see below. Dead end.**
 - *Multi-seed v1 consensus*: take v1's seed-majority signal first, then
   intersect with mom. Removes the per-seed BTC/ETH lock-in seen above.
+
+#### Loose-consensus variant — TESTED, DEAD END
+
+Rule: position when EITHER strategy is directional (BTC or ETH), cash
+only on direct BTC-vs-ETH contradiction. Implemented as
+`--mode loose` in `baselines/consensus.py`.
+
+Walk-forward (3 v1 seeds × Mom L=90 F=7):
+
+| Strategy             | Return         | Sharpe       | MaxDD          | Trades  | TIM    |
+|----------------------|---------------:|-------------:|---------------:|--------:|-------:|
+| **Loose consensus**  | +167.57 ± 2.84%| 0.92 ± 0.01  | 45.52 ± 0.00%  | 38 ± 1  | 60.3%  |
+| Mom L=90 alone       | +187.56%       | **0.95**     | **40.26%**     | 36      | 42.9%  |
+| Strict consensus     | +40.33 ± 25.24%| 0.76 ± 0.24  | **10.27 ± 1.73%** | 5     | 9.4%   |
+
+Single-split (3 v1 seeds):
+
+| Strategy             | Return         | Sharpe       | MaxDD          | Trades  | TIM    |
+|----------------------|---------------:|-------------:|---------------:|--------:|-------:|
+| Loose consensus      | +1.28 ± 8.95%  | 0.29 ± 0.11  | 57.88 ± 3.52%  | 6.7     | 75.2%  |
+| Mom L=90 alone       | +39.22%        | 0.85         | 31.85%         | 8       | 35.9%  |
+| Strict consensus     | +8.95 ± 11.11% | 0.40 ± 0.17  | 12.94 ± 13.37% | 2       | 11.8%  |
+
+**Read:** loose-consensus essentially behaves like *momentum alone*
+(matching trade count and Sharpe) but with **worse drawdown on both
+single-split and WF**. The "v1 directional during mom's cash days"
+rule adds risk *during exactly the periods we were trying to skip*.
+On single-split it lost money on 1 of 3 seeds.
+
+**DO NOT RETRY this variant.** The loose rule's failure mode is
+structural: it uses v1 to *fill in* mom's cash periods, but those cash
+periods exist *because* the regime is unfavourable. Filling them with
+v1's seed-specific direction just imports v1's seed bias into a bad
+regime. The 0pp variance on WF MaxDD (45.52%) tells you it's the
+same drawdown event being eaten by every seed.
+
+**Net comparison of consensus variants:**
+
+| Profile | Best for | Strategy |
+|---|---|---|
+| Max Sharpe (simple) | active income | Mom L=90 F=7 alone |
+| Low DD + Sharpe | balanced | v1 N=7 alone |
+| Minimum DD | sleep at night | Strict consensus (this section's parent) |
+| ~~Free upside boost~~ | ~~doesn't exist~~ | ~~Loose consensus~~ |
+
+---
+
+### Journal convention (added 2026-05)
+
+Each experiment should record under its section: what was tested,
+the numbers, and an explicit "what NOT to retry and why". This avoids
+re-running settled dead ends. The loose-consensus section above is
+the template.
 
 ---
 
