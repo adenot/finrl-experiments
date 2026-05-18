@@ -404,6 +404,72 @@ overlay; surprisingly hard to beat.
 The "ugly winner" of decades of backtests. If our RL agent doesn't beat a
 3-line momentum rule on Sharpe, the experiment isn't working yet.
 
+**Status: run 2026-05.** Implemented in `baselines/momentum.py` —
+deterministic, no training, no SB3. At every `freq` days: compute
+lookback returns for BTC and ETH, allocate 100% to the higher, sit in
+cash if both negative. Same fees, same split, same walk-forward harness
+as the RL runs. Lookbacks {30, 90, 365} days, freq=7 (to match v1 N=7).
+
+#### Results — 5.3 (deterministic, single seed; freq=7 days)
+
+Single-split (test 2025-02 → 2026-02):
+
+| Strategy                | Return  | Sharpe | MaxDD  | Trades | TIM   |
+|-------------------------|--------:|-------:|-------:|-------:|------:|
+| Momentum L=30 F=7       | +7.35%  | 0.36   | 33.46% | 9      | 49.6% |
+| **Momentum L=90 F=7**   | **+36.52%** | **0.95** | 30.03% | 7  | 48.6% |
+| Momentum L=365 F=7      | −25.18% | −0.31  | 57.16% | 4      | 44.6% |
+| RL: X N=3 (best so far) | +13.28 ± 8.46% | 0.83 ± 0.46 | 10.95 ± 1.94% | 70 | 100% |
+| RL: v1 N=7              | +5.16 ± 6.73%  | 0.72 ± 0.22 | 2.66 ± 3.30%  | 15 | 34%  |
+| Buy & Hold              | −3.39%  | 0.15   | 57.16% | 1      | 100%  |
+
+Walk-forward (chained 2023-01 → 2026-02, 7 windows):
+
+| Strategy                | Return     | Sharpe | MaxDD  | Trades | TIM   |
+|-------------------------|-----------:|-------:|-------:|-------:|------:|
+| Momentum L=30 F=7       | +57.54%    | 0.63   | 37.72% | 42     | 53.5% |
+| **Momentum L=90 F=7**   | **+143.76%** | **1.05** | 31.91% | 17 | 48.2% |
+| Momentum L=365 F=7      | +62.23%    | 0.61   | 55.55% | 19     | 26.4% |
+| RL: X N=3 wf            | +19.65 ± 9.43% | 0.37 ± 0.12 | 48.20 ± 3.81% | 241 | 100% |
+| RL: v1 N=7 wf           | +31.70 ± 1.88% | 0.56 ± 0.05 | 25.02 ± 5.68% | 62 | 47% |
+| Buy & Hold (chained)    | +167.79%   | 1.03   | 55.55% | 1      | 100%  |
+
+**Read — this changes the project's bar.**
+
+- **Momentum L=90 F=7 is the strongest swing-signal-shaped strategy yet
+  produced.** WF Sharpe 1.05 essentially ties B&H (1.03) but with 32%
+  drawdown vs 56%, and only 17 trades across 3 years OOS. TIM 48%
+  means it's in cash about half the time — exactly the "decisive flip"
+  output the goal asks for.
+- **No RL config beats momentum on Sharpe.** Best RL was X N=3 single-split
+  at 0.83 (below L=90's 0.95); on walk-forward the best RL Sharpe is
+  v1 N=7 at 0.56 vs L=90's 1.05. Even with stable, low-trade-count
+  results from 2.4, the agents are not extracting an edge beyond
+  what a 90-day momentum rule already has.
+- **The "RL adds value" claim now needs evidence.** Until an RL config
+  beats Momentum L=90 F=7 on Sharpe (or matches it with lower drawdown),
+  RL is producing strictly worse swing signals than a 3-line rule.
+- **L=365 is too slow** (single-split negative; WF lags). **L=30 is too
+  noisy** (low Sharpe, 2-3× turnover). **L=90 is the sweet spot** — the
+  3-month window is the canonical momentum lookback for crypto and that
+  result here is consistent with broader literature.
+
+**Implications for the roadmap:**
+
+- **Promote Momentum L=90 F=7 as the current production swing-signal
+  candidate.** Anything RL ships must beat this on at least one of
+  {Sharpe, MaxDD} without losing the other badly.
+- **Reframe future RL experiments**: instead of "RL discovers an edge",
+  try "RL adds an overlay to momentum" — e.g. momentum gives the base
+  long/short signal, RL learns a vol-scaling overlay that reduces
+  exposure in high-vol regimes (this is Phase 4.2 + 6.4 combined).
+- **Re-examine Phase 3 priority**: SAC and ensembles probably won't fix
+  this — the issue isn't algorithm capacity, it's that the RL reward
+  shape (per-step PnL or log return) doesn't naturally pay for "go to
+  cash unless lookback momentum is positive". Phase 1 reward shaping
+  (turnover/drawdown penalty) becomes higher-leverage relative to
+  Phase 3.
+
 ### 5.4 — Mean-variance optimal (Markowitz on rolling window)
 Include for completeness. Single asset + cash makes this trivial but it's
 free to compute.

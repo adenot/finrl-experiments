@@ -35,7 +35,8 @@ from shared.walkforward import iter_windows
 
 INITIAL_CAPITAL = 1_000_000
 VERSIONS = [("finrl_v1", "FinRL v1 (units-action)"),
-            ("finrl_x",  "FinRL-X (weight-action)")]
+            ("finrl_x",  "FinRL-X (weight-action)"),
+            ("baselines", "Baselines (momentum, etc.)")]
 
 
 def _gather_for_version(version: str, exp: str) -> tuple[str, list[dict]]:
