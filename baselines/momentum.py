@@ -208,10 +208,23 @@ def _run_single(lookback: int, freq: int, exp: str) -> dict:
     # Prepend training prices so the first decision in test has full lookback
     # history available (otherwise the first ~lookback days are forced to cash).
     full_price = np.vstack([train_price, test_price])
-    sim = simulate_momentum(full_price[-(len(test_price) + lookback):],
+    warmup = lookback
+    sim = simulate_momentum(full_price[-(len(test_price) + warmup):],
                             lookback=lookback, freq=freq)
 
-    res = _curve_metrics(sim["values"])
+    # Strip the warmup days so metrics are computed on the test window only.
+    # During warmup the strategy is forced to cash, which would dilute Sharpe
+    # without changing return/MaxDD (return is flat in cash).
+    raw_values = sim["values"]
+    if len(raw_values) > warmup:
+        values = raw_values[warmup:]
+    else:
+        values = raw_values
+    # Drop decision-day weights that fell entirely inside the warmup window.
+    decisions_in_warmup = warmup // freq
+    target_weights = sim["target_weights"][decisions_in_warmup:]
+
+    res = _curve_metrics(values)
     res.update({
         "version": VERSION,
         "exp": exp,
@@ -221,8 +234,8 @@ def _run_single(lookback: int, freq: int, exp: str) -> dict:
         "trades": sim["trades"],
         "turnover": sim["turnover"],
         "time_in_market": sim["time_in_market"],
-        "values": sim["values"],
-        "target_weights": sim["target_weights"],
+        "values": values,
+        "target_weights": target_weights,
     })
 
     out_dir = run_dir(VERSION, exp=exp, seed=0)
