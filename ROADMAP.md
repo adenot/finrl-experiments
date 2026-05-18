@@ -261,6 +261,63 @@ Walk-forward (chained 2023-01 → 2026-02, 1140 days, 7 windows):
   lower drawdown and tight seed variance. Higher trade count but
   human-actionable.
 
+### 5.x — Consensus rule (v1 N=7 ∩ Mom L=90 F=7)
+
+`baselines/consensus.py`: at each weekly decision day both strategies
+emit a discrete signal in {long BTC, long ETH, cash}; the consensus
+takes the same direction when both agree and goes to cash on any
+disagreement. Hypothesis: agreement is a higher-confidence signal —
+drawdown drops, returns hold up. v1's signal is the discretized
+argmax of its post-rebalance weights (threshold 60%).
+
+#### Results — strict-intersection consensus (3 v1 seeds × Mom L=90 F=7)
+
+Single-split (test 2025-02 → 2026-05):
+
+| Strategy             | Return         | Sharpe       | MaxDD          | Trades  | TIM    |
+|----------------------|---------------:|-------------:|---------------:|--------:|-------:|
+| **Consensus**        | +8.95 ± 11.11% | 0.40 ± 0.17  | **12.94 ± 13.37%** | 2 ± 0   | **11.8 ± 14.5%** |
+| Mom L=90 F=7         | +39.22%        | 0.85         | 31.85%         | 8       | 35.9%  |
+| v1 N=7 single        | +15.26 ± 10.65%| 0.50 ± 0.16  | 50.90 ± 8.59%  | 47      | 100%   |
+
+Walk-forward (chained 2023→2026):
+
+| Strategy             | Return         | Sharpe       | MaxDD          | Trades  | TIM    |
+|----------------------|---------------:|-------------:|---------------:|--------:|-------:|
+| **Consensus wf**     | +40.33 ± 25.24%| 0.76 ± 0.24  | **10.27 ± 1.73%** | **5.3 ± 0.9** | **9.4 ± 1.9%** |
+| Mom L=90 F=7         | +187.56%       | 0.95         | 40.26%         | 36      | 42.9%  |
+| v1 N=7 wf            | +94.34 ± 3.60% | 0.94 ± 0.03  | 23.72 ± 1.63%  | 134     | 86.6%  |
+| Buy & Hold BTC       | +358.49%       | 1.19         | 50.43%         | 1       | 100%   |
+
+**Read:**
+
+- **MaxDD collapses** to 10.27% walk-forward (vs Mom 40%, v1 24%, B&H 50%)
+  — a ~75% drawdown reduction. This is the cleanest "I sleep at night"
+  profile the project has produced.
+- **TIM ~10%** — the consensus sits in cash 90% of the OOS period.
+  Strict-intersection is *extremely* defensive.
+- **5 trades/year** — easiest to execute manually of all strategies.
+- **Sharpe drops to 0.76** (vs ~0.95 standalone) because the rule passes
+  on most upside opportunities.
+- **Return cut roughly in proportion to TIM**: +40% vs +94–188% standalone.
+  This is not a free lunch — it's a risk-off mode.
+- **Single-split seed variance is huge** (return ±11pp, MaxDD ±13pp).
+  v1 single-split seeds collapse to BTC-only or ETH-only "personalities"
+  (seed 0: 27 BTC / 0 ETH; seed 1: 0 BTC / 50 ETH; seed 2: 15 BTC / 0 ETH)
+  that intersect very differently with mom's diversified output. WF
+  retrains per window and stabilises.
+
+**Verdict:** strict-intersection consensus is a viable **defensive
+production candidate** for a swing trader who weighs drawdown above
+return. It's *not* the right tool to maximise Sharpe — momentum or v1
+alone dominate there.
+
+**Open variants worth a follow-up experiment:**
+- *Loose-consensus* (majority with cash tie-break): at least one strategy
+  directional, no contradiction. Should preserve more upside.
+- *Multi-seed v1 consensus*: take v1's seed-majority signal first, then
+  intersect with mom. Removes the per-seed BTC/ETH lock-in seen above.
+
 ---
 
 ## Phase 1 — Reward shaping (cheapest wins, biggest leverage on Goal)
