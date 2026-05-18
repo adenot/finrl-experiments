@@ -161,6 +161,47 @@ branch. **Why:** experiment velocity. Time spent making charts by hand is
 time not running experiments.
 **Effort:** 3 hrs.
 
+### 0.5 — Two-asset BTC + ETH dataset
+The project originally shipped a single-asset dataset (BTC/ETH price
+*ratio*, ticker `BTC-ETH`). That collapses every signal to a binary
+"long spread / cash" output — fine for academic comparison but unusable
+for a swing-signal manual trader who wants {long BTC, long ETH, cash}.
+
+`data/build_dataset.py` now fetches separate BTC-USD and ETH-USD daily
+OHLCV via yfinance and produces a long-form `crypto_btc_eth_processed.csv`
+with `tic ∈ {BTC, ETH}`. `df_to_arrays` already supports `num_assets > 1`
+so no env changes were needed. The previous single-asset file is kept
+at `crypto_btc_eth_ratio_processed.csv` for audit.
+
+**Effect on 5.3 momentum (re-run on 2-asset data, single-split test 2025-02 → 2026-05):**
+
+| Strategy           | Return | Sharpe | MaxDD | Trades | TIM   | vs B&H BTC (−17.20%) |
+|--------------------|-------:|-------:|------:|-------:|------:|---------------------:|
+| Mom L=30 F=7       | +12.54%| 0.43   | 57.22%| 18     | 53.9% | +29.7pp              |
+| **Mom L=90 F=7**   |+39.22% | **0.85**|31.85%| 8      | 35.9% | +56.4pp              |
+| Mom L=365 F=7      | −15.90%| −0.16  | 41.33%| 8      | 42.6% | +1.3pp               |
+
+**Walk-forward 2023→2026 (1140 days chained, 7 windows):**
+
+| Strategy           | Return  | Sharpe | MaxDD | Trades | TIM   |
+|--------------------|--------:|-------:|------:|-------:|------:|
+| Mom L=30 F=7       | +42.23% | 0.46   | 51.96%| 63     | 54.2% |
+| **Mom L=90 F=7**   |+187.56% | 0.95   | 40.26%| 36     | 42.9% |
+| Mom L=365 F=7      |+201.04% | **0.99**|33.18%| 10     | 25.6% |
+
+**Read on the 2-asset re-run:**
+- **L=90 stays the best balance** (Sharpe 0.85/0.95 single/WF; TIM dropped to 36% vs ~48% on the ratio data — the 3-state allocator goes to cash more aggressively, which is structurally swing-friendly).
+- **L=365 emerges as a viable alternative** on WF (Sharpe 0.99) but fails badly on the single recent split (−15.9%) — its slowness misses regime turns. Use with caution; would need more OOS evidence.
+- **Test period extended to 2026-05-14** (457 days, ~15 months) so B&H of BTC is −17.20% over the test — momentum's outperformance vs B&H is now +56pp on L=90 (vs +40pp on ratio data).
+- **Current live signal (2026-05-14): `long BTC`** — flipped from `cash` on 2026-05-07. The model sat in cash for 10 weeks through Feb-Apr 2026, which is exactly the regime discipline the swing-signal goal asks for.
+
+**Caveat:** all RL-side experiments (Phase 0–2 including the 2.4
+promotions) were measured on the original ratio data. They need to be
+re-run on the 2-asset data to remain comparable. Their saved model
+files are incompatible with the new env (observation-space shape
+changed from 1-asset to 2-asset). Old trained_models/ artifacts kept
+for reference but `compare.py` will warn-and-skip them.
+
 ---
 
 ## Phase 1 — Reward shaping (cheapest wins, biggest leverage on Goal)

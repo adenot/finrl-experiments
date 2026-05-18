@@ -44,9 +44,9 @@ python -m compare              # side-by-side metrics + chart
 
 ## Key Design Decisions
 
-- **Single pair**: BTC/ETH direct (not USD-denominated). The agent trades the BTC/ETH ratio.
+- **Two assets**: BTC-USD and ETH-USD, daily OHLCV. Until 2026-05 the dataset shipped as a single synthetic asset (the BTC/ETH ratio); exp/0.5 replaced that with separate BTC and ETH series so signals are 3-state ({long BTC, long ETH, cash}) instead of binary (long spread / cash). The previous single-asset file is preserved at `data/crypto_btc_eth_ratio_processed.csv` for audit. Rebuild with `python -m data.build_dataset --start 2021-01-01 --end <today>`.
 - **Indicators**: MACD, Bollinger (upper/lower), RSI-30, CCI-30, DX-30, SMA-30, SMA-60 — computed via `stockstats`.
-- **Train/test split**: Train through 2025-02-11 (1501 days), test from 2025-02-12 (374 days).
+- **Train/test split**: Train through 2025-02-11, test from 2025-02-12. Exact day counts depend on the current dataset build (with 2026-05 data: 1503 train days, 457 test days; the original ratio file had 1501 / 374).
 - **RL framework**: Stable-Baselines3. Current agent: PPO. SAC and A2C are drop-in replacements.
 
 ### v1 vs FinRL-X — what's actually different

@@ -159,8 +159,15 @@ def _baseline_main():
             buy_cost_pct=BUY_COST, sell_cost_pct=SELL_COST,
             decision_freq=freq,
         )
-        model = PPO.load(str(model_path))
-        vals, stats = run_episode(env, model)
+        try:
+            model = PPO.load(str(model_path))
+            vals, stats = run_episode(env, model)
+        except (ValueError, RuntimeError, AssertionError) as exc:
+            # Most common cause: model was trained on different num_assets /
+            # obs-space shape (e.g. the original single-asset ratio dataset
+            # vs the current 2-asset BTC+ETH dataset).
+            print(f"  [warn] {label}: cannot load on this dataset ({type(exc).__name__}: {exc}) — skipping")
+            continue
         # Use the env's daily trail so Sharpe/MaxDD stay daily-resolution.
         vals = np.asarray(env.daily_values, dtype=np.float64)
         rows.append(metrics(vals, label, stats))
