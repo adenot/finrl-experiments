@@ -578,6 +578,61 @@ Looking across all configs (USD reward, BTC reward, BTC reward + features), the 
 
 **Risk:** earlier crypto data is noisier and the market microstructure was very different (no Lightning, no major institutional flows, much lower liquidity). Indicators may not transfer cleanly. If results get worse, fall back to 2021+ dataset and accept the missing-regime constraint.
 
+#### Results — B.4 extended dataset (2026-05-23, `exp_0.6-extended-data`)
+
+Rebuilt `crypto_btc_eth_processed.csv` from 2017-11-09 (earliest ETH-USD on yfinance). 3117 daily bars (vs 1968 on the 2021+ dataset). Old 12-indicator CSV backed up as `crypto_btc_eth_backup_20260523_130945.csv`. Re-ran v1 N=7 + X N=3 (BTC reward, 12 indicators) — same env / state / reward as 4.3-relstrength, only training data is wider.
+
+WF harness now produces **14 windows** (test starts 2019-11-09 → 2026-05-09) instead of 7.
+
+**Single split (test 2025-02-12 → 2026-05-23):**
+
+| Strategy                                | BTC stack       | BTC-MaxDD | USD ret         | Sharpe       | Trades       | TIM   |
+|-----------------------------------------|----------------:|----------:|----------------:|-------------:|-------------:|------:|
+| v1 N=7 BTC reward (A.1, 2021+)          | 1.5797 ± 0.22   | 20.4%     | +27.94 ± 17.74% | 0.82 ± 0.47  | 55 ± 1       | 100%  |
+| v1 N=7 + relstrength (B.2/B.3, 2021+)   | 1.5087 ± 0.06   | 19.0%     | +19.51 ± 4.42%  | 0.57 ± 0.09  | 57 ± 4       | 100%  |
+| **v1 N=7 + extended data (B.4, 2017+)** | **1.3624 ± 0.06** | 28.7%   | +7.92 ± 5.07%   | 0.39 ± 0.08  | 51 ± 6       | 83.9% |
+| X N=3 BTC reward (A.1, 2021+)           | 1.5879 ± 0.38   | 18.7%     | +28.60 ± 30.46% | 0.58 ± 0.41  | 91 ± 13      | 100%  |
+| X N=3 + relstrength (B.2/B.3, 2021+)    | 1.3018 ± 0.18   | 16.1%     | +3.12 ± 14.11%  | 0.29 ± 0.22  | 101 ± 23     | 100%  |
+| **X N=3 + extended data (B.4, 2017+)**  | 1.3228 ± 0.11   | 15.9%     | +4.78 ± 9.01%   | 0.29 ± 0.17  | 120 ± 9      | 100%  |
+| Momentum L=90 F=7                       | 1.6813          | ~27%      | +39.22%         | 0.85         | 8            | 35.9% |
+| Buy & Hold BTC                          | 1.0000          | 0%        | −22.86%         | −0.23        | 1            | 100%  |
+
+**Walk-forward chain (14 windows, chained 2019-11 → 2026-05, ~2360 days OOS):**
+
+| Strategy                                | BTC stack         | BTC-MaxDD | USD ret           | Sharpe       | Trades       | TIM   |
+|-----------------------------------------|------------------:|----------:|------------------:|-------------:|-------------:|------:|
+| **v1 N=7 extended data (B.4) wf**       | **0.3027 ± 0.030**| 87.2%     | +239.07 ± 33.53%  | 0.79 ± 0.05  | 221 ± 8      | 72.2% |
+| **X N=3 extended data (B.4) wf**        | 0.3303 ± 0.053    | 80.5%     | +270.02 ± 59.04%  | 0.65 ± 0.05  | 708 ± 42     | 100%  |
+| Buy & Hold BTC (14-window)              | 1.0000            | 0%        | +985.41%          | 0.92         | 1            | 100%  |
+| *Reference: 7-window WF (2021+) figures stay valid for the 2023→2026 sub-period — not directly comparable to this 14-window chain.* |
+
+**Per-window read on the critical 2024Q1 BTC moonshot:**
+
+Comparing window 8 of extended-data WF (test 2023-11-09 → 2024-05-08) to window 2 of the 2021+ WF (test 2024-01 → 2024-07) — same calendar quarter, different training distribution.
+
+| Setup                                  | Seed 0 BTC delta | Seed 1 BTC delta | Seed 2 BTC delta | TIM (avg) |
+|----------------------------------------|-----------------:|-----------------:|-----------------:|----------:|
+| 1.4-btc-num (A.1, 2021+ data)          |  −27.46%         |  −27.64%         |  −27.25%         | 0–16%     |
+| 4.3-relstrength (2021+ data + features)|  −27.46%         |  −27.45%         |  −27.46%         | 0–16%     |
+| **0.6-extended-data (2017+ data)**     |  −31.35%         |  −40.47%         |  −32.07%         | 31–100%   |
+
+The 2021+ policies *all converged to "go to cash"* during 2024Q1 — TIM ~0–16%, BTC stack loss of exactly the BTC rally amount (≈27%). The policy *correctly identifies* regime instability but then takes the wrong action under BTC numéraire: cash also bleeds BTC during a BTC rally. The extended-data policies stay in market *more* (TIM 31–100%) but in the wrong asset (ETH), losing slightly more.
+
+**This reframes the failure mode.** It's not "RL can't see the BTC rally coming" — neither setup acts decisively into BTC during the rally. The policy converges to "uncertain regime → exit to cash" which is equivalent to "lose ~30% of stack." To actually grow BTC during a BTC rally, the policy needs to *concentrate* in BTC, which neither training distribution coaxes it into.
+
+**Verdict: B.4 NOT promoted.**
+- Single-split BTC stack regressed (1.51 → 1.36 for v1). The wider training data evidently *waters down* the recent-regime fit.
+- Walk-forward BTC stack went from 0.41 (7-window 2023→2026) to 0.30 (14-window 2019→2026); BTC-MaxDD went from 76% to 87% (worse).
+- The 2024Q1 per-window analysis shows the failure is *structural*: PPO + this reward shape cannot learn "concentrate in BTC during BTC outperformance" reliably, regardless of training distribution.
+
+**DO NOT RETRY B.4 alone with even older data (pre-2017).** Single-asset BTC data exists from 2014 but ETH does not, so we cannot extend further while keeping the BTC vs ETH choice meaningful. The "wider regime exposure" hypothesis has been falsified — the problem is *policy shape*, not data.
+
+**Implications and next move:**
+
+- The BTC-numéraire reward gives reward ≈ 0 for holding BTC during a BTC rally (BTC stack is constant by definition). So the policy gets *no positive feedback* for the right action; it only sees negative reward for the wrong actions. This is a known credit-assignment difficulty for on-policy PPO with rare events.
+- **Move to Phase C.1 (SAC).** Off-policy + replay buffer should let the policy revisit rare BTC-rally transitions many times, which PPO cannot do. If SAC fails too, we'll know it's the reward shape, not the algorithm — and the next move would be reward engineering (e.g., explicit "regret penalty" for not holding the period's winner).
+- **Open: Phase B.2.1 deferred.** Adding absolute momentum features (`btc_mom_30/90`, `eth_mom_30/90`) would directly hand the policy what momentum sees. Worth running if SAC stalls at the same gap; redundant if SAC closes it.
+
 ---
 
 ## Phase C — Algorithmic depth (only after A+B prove framing is correct)
