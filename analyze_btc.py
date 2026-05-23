@@ -106,6 +106,24 @@ def _strategies_single() -> dict[str, np.ndarray]:
     if x_rs:
         out["FinRL-X N=3 (relstrength)"] = _mean_curve(x_rs)
 
+    # Phase B.4 — extended (2017+) data + 12 indicators + BTC reward (still PPO).
+    v1_ext = _seed_curves(TRAINED / "finrl_v1" / "exp_0.6-extended-data")
+    if v1_ext:
+        out["v1 N=7 (ext data PPO)"] = _mean_curve(v1_ext)
+
+    x_ext = _seed_curves(TRAINED / "finrl_x" / "exp_0.6-extended-data")
+    if x_ext:
+        out["FinRL-X N=3 (ext data PPO)"] = _mean_curve(x_ext)
+
+    # Phase C.1 — SAC swap on the same extended-data + relstrength setup.
+    v1_sac = _seed_curves(TRAINED / "finrl_v1" / "exp_3.1-sac")
+    if v1_sac:
+        out["v1 N=7 (SAC)"] = _mean_curve(v1_sac)
+
+    x_sac = _seed_curves(TRAINED / "finrl_x" / "exp_3.1-sac")
+    if x_sac:
+        out["FinRL-X N=3 (SAC)"] = _mean_curve(x_sac)
+
     mom = _seed_curves(TRAINED / "baselines" / "exp_5.3-mom90-freq7")
     if mom:
         out["Momentum L=90 F=7"] = _mean_curve(mom)
@@ -154,6 +172,24 @@ def _strategies_wf() -> dict[str, np.ndarray]:
     x_rs = _wf_curves(TRAINED / "finrl_x" / "exp_4.3-relstrength-wf")
     if x_rs:
         out["FinRL-X N=3 (relstrength)"] = _mean_curve(x_rs)
+
+    # Phase B.4 — extended (2017+) data WF, 14 windows, PPO.
+    v1_ext = _wf_curves(TRAINED / "finrl_v1" / "exp_0.6-extended-data-wf")
+    if v1_ext:
+        out["v1 N=7 (ext data PPO)"] = _mean_curve(v1_ext)
+
+    x_ext = _wf_curves(TRAINED / "finrl_x" / "exp_0.6-extended-data-wf")
+    if x_ext:
+        out["FinRL-X N=3 (ext data PPO)"] = _mean_curve(x_ext)
+
+    # Phase C.1 — SAC WF.
+    v1_sac = _wf_curves(TRAINED / "finrl_v1" / "exp_3.1-sac-wf")
+    if v1_sac:
+        out["v1 N=7 (SAC)"] = _mean_curve(v1_sac)
+
+    x_sac = _wf_curves(TRAINED / "finrl_x" / "exp_3.1-sac-wf")
+    if x_sac:
+        out["FinRL-X N=3 (SAC)"] = _mean_curve(x_sac)
 
     mom = _wf_curves(TRAINED / "baselines" / "exp_5.3-mom90-freq7")
     if mom:

@@ -643,7 +643,79 @@ The bar to enter Phase C: A+B produced a policy with WF final BTC > 1.0. If that
 
 PPO is on-policy; rare regime transitions (bull→bear, bear→bull) get few visits. SAC has a replay buffer and reuses every transition. `sb3.SAC` is a drop-in for `sb3.PPO` in both `train.py`. Same hyperparameters at first cut.
 
-**Exp dir:** `trained_models/<version>/exp_3.1-sac/`. **Effort:** 2 hours code, ~3 hours train. Trains slower per step but converges faster on small datasets.
+**Exp dir:** `trained_models/<version>/exp_3.1-sac/` (single) and `exp_3.1-sac-wf/` (walk-forward).
+
+#### Results — C.1 SAC swap (2026-05-23) — **first project run to beat HODL BTC**
+
+`finrl_v1/train.py` and `finrl_x/train.py` now accept `--algo {ppo,sac}` (default PPO). SAC built with `buffer_size=100k`, `batch_size=256`, `train_freq=1`, `gradient_steps=1`. Same env, same BTC reward, same 12-indicator state, same 2017+ extended dataset, same v1 N=7 / X N=3 configs. Only the algorithm changed.
+
+SAC budget: **30k steps single / 15k steps WF** (vs PPO's 100k / 30k). SAC trains every env step so it gets ~100× more gradient updates per env step than PPO; this is roughly equivalent compute but very different statistical learning behavior.
+
+**Single split (test 2025-02-12 → 2026-05-23):**
+
+| Strategy                         | BTC stack       | BTC-MaxDD | USD ret         | Sharpe       | Trades       | TIM    |
+|----------------------------------|----------------:|----------:|----------------:|-------------:|-------------:|-------:|
+| v1 N=7 SAC (3.1)                 | 1.3690 ± 0.06   | 22.3%     | +8.44 ± 4.53%   | 0.46 ± 0.12  | 54 ± 9       | 91.9%  |
+| X N=3 SAC (3.1)                  | 1.3526 ± 0.34   | 23.2%     | +7.15 ± 27.23%  | 0.33 ± 0.33  | 138 ± 9      | 100%   |
+| v1 N=7 PPO + ext data (B.4)      | 1.3624 ± 0.06   | 28.7%     | +7.92 ± 5.07%   | 0.39 ± 0.08  | 51 ± 6       | 83.9%  |
+| X N=3 PPO + ext data (B.4)       | 1.3228 ± 0.11   | 15.9%     | +4.78 ± 9.01%   | 0.29 ± 0.17  | 120 ± 9      | 100%   |
+| Momentum L=90 F=7                | 1.6813          | ~27%      | +39.22%         | 0.85         | 8            | 35.9%  |
+| Buy & Hold BTC                   | 1.0000          | 0%        | −23.00%         | −0.23        | 1            | 100%   |
+
+Single split is essentially a wash with PPO — both reach ~1.35 BTC. Momentum still wins on the recent regime. **The real story is on walk-forward.**
+
+**Walk-forward chain (14 windows, chained 2019-11 → 2026-05, ~2360 days OOS):**
+
+| Strategy                         | BTC stack         | BTC-MaxDD | USD ret           | Sharpe       | Trades       | TIM    |
+|----------------------------------|------------------:|----------:|------------------:|-------------:|-------------:|-------:|
+| **v1 N=7 SAC wf**                | **0.4592 ± 0.15** | 84.1%     | +414 ± 171%       | 1.00 ± 0.16  | 246 ± 5      | 82.4%  |
+| **X N=3 SAC wf**                 | **0.9560 ± 0.50** | 66.5%     | +971 ± 555%       | 0.89 ± 0.12  | 732 ± 20     | 100%   |
+| v1 N=7 PPO + ext data wf (B.4)   | 0.3027 ± 0.03     | 87.2%     | +239 ± 34%        | 0.79 ± 0.05  | 221 ± 8      | 72.2%  |
+| X N=3 PPO + ext data wf (B.4)    | 0.3303 ± 0.05     | 80.5%     | +270 ± 59%        | 0.65 ± 0.05  | 708 ± 42     | 100%   |
+| Buy & Hold BTC (14-window)       | 1.0000            | 0%        | +985%             | 0.92         | 1            | 100%   |
+
+**Per-seed WF final BTC:**
+
+| Strategy | seed 0 | seed 1 | seed 2 |
+|----------|-------:|-------:|-------:|
+| v1 N=7 SAC          | 0.2435 | 0.5829 | 0.5512 |
+| **X N=3 SAC**       | 0.5039 | **1.6460** | 0.7183 |
+| v1 N=7 PPO+ext      | 0.3319 | 0.2615 | 0.3145 |
+| X N=3 PPO+ext       | 0.4008 | 0.3160 | 0.2741 |
+
+**X N=3 SAC seed 1 ended at 1.6460 BTC.** Across all of the project's experimentation, this is the **first single training run to outperform pure BTC HODL over the long walk-forward**. Doing it *while taking only 67% drawdown vs HODL's 69%* (essentially the same drawdown). The other two X-SAC seeds (0.50, 0.72) underperform HODL but are 50–100% better than the corresponding PPO-extended baseline.
+
+**Per-window 2024Q1 critical drawdown comparison (test 2023-11-09 → 2024-05-08):**
+
+| Setup                  | seed 0 BTC delta | seed 1 BTC delta | seed 2 BTC delta | TIM range |
+|------------------------|-----------------:|-----------------:|-----------------:|----------:|
+| X N=3 PPO+ext (B.4)    | ~ −27% (cash)    | ~ −27%           | ~ −27%           | 0–16%     |
+| **X N=3 SAC (3.1)**    | **−24.46%**      | **−15.65%**      | **−13.27%**      | 100%      |
+| v1 N=7 SAC (3.1)       | −41.31%          | −41.13%          | −41.14%          | 0–35%     |
+
+X-SAC *stays in market and picks better*: by seed 2 it loses only 13% in the most volatile window where PPO's policy collapsed to cash and lost 27%. v1-SAC paradoxically does **worse** on this window — fully cash on seed 2 still loses 41% (the rally was too sharp for cash to be optimal under BTC numéraire).
+
+**Read on C.1:**
+
+- **SAC is sample-efficient.** 15k SAC timesteps per WF window beat 30k PPO timesteps materially. The off-policy replay buffer lets the policy revisit rare regime transitions many times — exactly the structural gap we identified after B.4.
+- **The X (weight-centric / softmax) architecture is where SAC actually shines.** v1's gain is modest (0.30 → 0.46) but X's is enormous (0.33 → 0.96, with one seed at 1.65). The simplex action space appears far better suited to SAC's deterministic + noise exploration than v1's continuous quantity action.
+- **Seed variance is the new bottleneck for X-SAC.** σ ±0.50 on the BTC stack mean is huge. We have a clear winner *attractor* (seed 1 = 1.65) but only 1 of 3 reaches it. A 5- or 10-seed run is needed to know whether this is a 33% hit rate on a real basin or a one-off.
+- **v1-SAC is also seed-noisy** but in the other direction (seed 0 collapsed to 0.24 — worse than its PPO counterpart). v1's quantity action × SAC may be unstable.
+
+**Promotion call:**
+
+- **X N=3 SAC promoted as the leading WF candidate**, *with the explicit caveat* that the mean is below HODL and the σ is wide. This is the first config that has any seeds clearing HODL on the long chain — meaningful progress, not yet a ship-it result.
+- **DO NOT yet ship a "--live" CLI tied to this seed.** It's one realization. Multi-seed confirmation comes next.
+- v1 N=7 SAC: not promoted (mean 0.46 is below HODL and seed 0 was a disaster — seed risk too high for a candidate intended for human use).
+
+**DO NOT RETRY SAC with the *original 2021+ dataset*.** This sweep used the 2017+ extended dataset. The combination "SAC + extended data" is what produced the result. We have not isolated whether SAC alone on 2021+ data would do the same — but given the per-seed variance, doing that experiment in isolation would add noise without information until seed-stability is understood.
+
+**Next moves (in priority order):**
+
+1. **5–10 seed re-run of X N=3 SAC walk-forward** (~30 min). Confirms whether seed 1's outperformance is replicable. If 3–5 of 10 seeds beat HODL, this is a real result worth ship-testing. If only 1 of 10, it was a fluke and we don't have a real winner yet.
+2. **Investigate what seed 1 learned.** Per-window analysis of its 14-window trajectory vs the others to identify the regime where the divergence happens.
+3. **C.2 PPO-LSTM** as the structural alternative if more seeds doesn't stabilise. Recurrent memory may be the right tool for regime persistence.
+4. **C.3 distributional critic** — only if C.2 also stalls.
 
 ### C.2 — Recurrent policy (PPO-LSTM, both envs)
 
