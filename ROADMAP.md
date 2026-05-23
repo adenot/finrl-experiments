@@ -511,19 +511,72 @@ Add to the per-step observation in both envs:
 
 These are the actual signals a human swing trader uses. Update `shared/data_utils.py::INDICATORS` and regenerate the processed CSV.
 
-**Exp dir:** `trained_models/<version>/exp_4.3-relstrength-state/`. **Effort:** 2 hours.
+**Exp dir:** `trained_models/<version>/exp_4.3-relstrength/` (single split) and `exp_4.3-relstrength-wf/` (walk-forward).
 
 ### B.3 — Regime indicator
 
 Single binary feature: `sign(BTC_close - BTC_50d_SMA)`. The policy conditions on "are we in a BTC uptrend." Equally trivial to add; same dataset rebuild.
 
-**Exp dir:** `trained_models/<version>/exp_4.4-regime-state/`. Run as a small follow-up to B.2 or skip if B.2 already moves the needle.
+**Exp dir:** rolled into `exp_4.3-relstrength` (B.2 and B.3 share a CSV rebuild and are tested together — no separate exp dir).
 
-### B.4 — Curriculum: train on a bear-inclusive window
+#### Results — B.2 + B.3 (2026-05-23, relstrength + drawdown + regime state)
 
-After B.2, retrain v1 N=7 + BTC reward on a window that *includes* the 2022 BTC bear (e.g. train 2021-01 → 2023-12, test 2024-01+). The policy should see what a real drawdown looks like with the new reward.
+`shared/data_utils.py::INDICATORS` extended from 8 to 12 entries; `data/build_dataset.py` adds the 4 new columns and regenerates `crypto_btc_eth_processed.csv`. Old 8-indicator CSV preserved at `crypto_btc_eth_8ind_processed.csv` for audit. Trained against the BTC-numéraire reward (Phase A.1).
 
-**Exp dir:** `trained_models/<version>/exp_0.6-bear-curriculum/`. **Effort:** trivial — just date ranges in `shared/data_utils.py::split_data`. Use `--walkforward` with adjusted dates.
+**B.1 cash-usage read (no separate experiment run):** A.1's TIM telemetry already answers the question. v1 N=7 BTC-reward sits in cash 32% of the WF chain (TIM 68.3%) → cash slot is being used. FinRL-X N=3 BTC-reward stays in market 100% (TIM 100%) → cash slot exists in the softmax but is never selected. **The X policy is not learning to go to cash.** No code change needed; this is a learnable gap that subsequent state additions / curriculum / algorithm changes need to close.
+
+**Single split (test 2025-02-12 → 2026-05-23, 465 days, BTC −22.86%):**
+
+| Strategy                            | BTC stack         | BTC-MaxDD     | USD ret         | Sharpe       | Trades       | TIM    |
+|-------------------------------------|------------------:|--------------:|----------------:|-------------:|-------------:|-------:|
+| v1 N=7 BTC reward (A.1)             | 1.5797 ± 0.22     | 20.4%         | +27.94 ± 17.74% | 0.82 ± 0.47  | 55 ± 1       | 100%   |
+| **v1 N=7 + relstrength (B.2/B.3)**  | **1.5087 ± 0.06** | **19.0%**     | +19.51 ± 4.42%  | 0.57 ± 0.09  | 57 ± 4       | 100%   |
+| X N=3 BTC reward (A.1)              | 1.5879 ± 0.38     | 18.7%         | +28.60 ± 30.46% | 0.58 ± 0.41  | 91 ± 13      | 100%   |
+| **X N=3 + relstrength (B.2/B.3)**   | 1.3018 ± 0.18     | 16.1%         | +3.12 ± 14.11%  | 0.29 ± 0.22  | 101 ± 23     | 100%   |
+| Momentum L=90 F=7                   | 1.6813            | ~27%          | +39.22%         | 0.85         | 8            | 35.9%  |
+| Buy & Hold BTC                      | 1.0000            | 0%            | −22.86%         | −0.23        | 1            | 100%   |
+
+**Walk-forward chain (chained 2023-01 → 2026-05, 7 windows):**
+
+| Strategy                            | BTC stack         | BTC-MaxDD     | USD ret         | Sharpe       | Trades       | TIM    |
+|-------------------------------------|------------------:|--------------:|----------------:|-------------:|-------------:|-------:|
+| v1 N=7 BTC reward (A.1) wf          | 0.4063 ± 0.029    | 75.7%         | +78.80 ± 12.52% | 0.96 ± 0.13  | 107 ± 5      | 68.3%  |
+| **v1 N=7 + relstrength (B.2/B.3) wf** | 0.4073 ± 0.025  | 75.6%         | +75.30 ± 10.73% | 0.92 ± 0.10  | 124 ± 6      | 75.8%  |
+| X N=3 BTC reward (A.1) wf           | 0.4247 ± 0.055    | 66.3%         | +86.86 ± 24.22% | 0.66 ± 0.11  | 372 ± 8      | 100%   |
+| **X N=3 + relstrength (B.2/B.3) wf** | 0.3906 ± 0.025   | 62.3%         | +68.11 ± 10.57% | 0.58 ± 0.05  | 355 ± 13     | 100%   |
+| Momentum L=90 F=7                   | 0.5962            | ~50%          | +327.14%        | 1.15         | 36           | 42.9%  |
+| Buy & Hold BTC                      | 1.0000            | 0%            | +327.14%        | 1.15         | 1            | 100%   |
+
+**Read on B.2 + B.3 — TESTED, NOT PROMOTED.**
+
+- **Walk-forward gap is essentially unchanged.** v1 stack 0.4063 → 0.4073, X stack 0.4247 → 0.3906. The 2024Q1 BTC moonshot still wipes ~27–41% of stack in a single quarter for every config, including the relstrength one. The added features did not give the policy enough leverage to anticipate that rally.
+- **Side-effect: seed variance collapsed on the single split.** v1's BTC σ went from ±0.22 (A.1) to ±0.06 (B.2/B.3). That's a real seed-stability improvement, but the *mean* dropped slightly so it's not a promotion.
+- **X regressed.** Single-split mean 1.59 → 1.30, WF mean 0.42 → 0.39. Adding more features to a policy that wasn't using the existing ones cleanly seems to have hurt it. May be capacity / overfit issue — same 100k timesteps now spread over a state 50% larger.
+- **`eth_btc_mom_30` + `dd_from_90_ath` were the right features in principle:** during the 2024Q1 BTC rally, ETH/BTC ratio dropped sharply and BTC dd-from-ATH was ~0%. The signal the policy needed *was* in the state. PPO with 30k timesteps per WF window just doesn't appear to extract it.
+
+**Why the WF stack stays at ~0.40 regardless of state/reward:**
+
+Looking across all configs (USD reward, BTC reward, BTC reward + features), the chain bleeds in the same 4 quarters: 2023Q1 (−18 to −38%), 2023Q4 (−10 to −22%), **2024Q1 (−27 to −41%)**, 2025Q3 (−7 to −24%). The 2024Q1 quarter alone explains most of the gap to HODL — a 70% BTC rally over 2 months that no policy in our training distribution had ever seen. Pre-2024 there is no analogous BTC moonshot in the dataset (BTC's last comparable rip was 2017 → 2018 which is outside our window).
+
+**Implication:** the failure is structural, not policy-shape. The training distribution is missing a class of regime. Either (i) extend the dataset back to 2017+, or (ii) accept that no historical-data-only RL agent will preempt a once-in-2-years BTC moonshot and focus the value-add elsewhere (drawdown protection during chop, ETH-vs-BTC rotation in non-rally regimes).
+
+**DO NOT RETRY B.2 + B.3 alone with more timesteps or different features.** The state already contains the relative-strength and drawdown signals; PPO + 30k WF timesteps doesn't extract them; throwing more PPO at the same data, or adding momentum-feature variants (we considered `btc_mom_30 / btc_mom_90 / eth_mom_30 / eth_mom_90`), will not solve the missing-regime problem. Next moves are about *data coverage* (dataset extension) or *algorithm* (SAC / LSTM), not more features.
+
+**Open: B.2.1 follow-up (lower priority).** If we later test SAC and it still misses 2024Q1, try adding absolute momentum features (`btc_mom_30`, `eth_mom_30`, `btc_mom_90`, `eth_mom_90`) before declaring the state insufficient. Hand the policy exactly what momentum sees.
+
+### B.4 — Curriculum / dataset extension
+
+> **Revised after B.2/B.3 (2026-05-23):** the original B.4 idea ("train on a window including the 2022 bear") is moot — every existing WF window already trains on 2022 data. The real failure mode is the 2024 BTC moonshot, which has no analogue inside the 2021-2026 dataset. The actionable B.4 is **extending the dataset further back to include the 2017-2018 BTC cycle**, so the policy has at least one prior BTC moonshot in distribution.
+
+**Plan:**
+- `data/build_dataset.py --start 2017-08-01` (or earliest available BTC-USD on yfinance — was Sep 2014).
+- Verify dataset is contiguous and indicator warmup is reasonable.
+- Re-run A.1's `1.4-btc-num` configs on the extended dataset; if WF stack climbs above ~0.6, the training-distribution hypothesis is confirmed.
+- Then re-test B.2/B.3 on top.
+
+**Exp dir:** `trained_models/<version>/exp_0.6-extended-dataset/`. **Effort:** 1 hour for dataset + retrain time.
+
+**Risk:** earlier crypto data is noisier and the market microstructure was very different (no Lightning, no major institutional flows, much lower liquidity). Indicators may not transfer cleanly. If results get worse, fall back to 2021+ dataset and accept the missing-regime constraint.
 
 ---
 

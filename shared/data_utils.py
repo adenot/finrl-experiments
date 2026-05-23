@@ -3,10 +3,27 @@
 import pandas as pd
 import numpy as np
 
-INDICATORS = [
+# Stockstats-native per-asset indicators. These match column names stockstats
+# can compute directly via `wrap(df)[name]`.
+STOCKSTATS_INDICATORS = [
     "macd", "boll_ub", "boll_lb", "rsi_30",
     "cci_30", "dx_30", "close_30_sma", "close_60_sma",
 ]
+
+# Phase B.2 + B.3 (added 2026-05-23) — features computed in build_dataset.py
+# after stockstats has run, not by stockstats itself:
+#   eth_btc_log     — cross-asset log(ETH/BTC), same value on both ticker rows
+#   eth_btc_mom_30  — cross-asset, 30-day momentum of eth_btc_log
+#   dd_from_90_ath  — per-asset drawdown from a rolling 90-day all-time high
+#   regime_50sma    — per-asset sign(close - 50d SMA), {-1, 0, 1}
+PHASE_B_INDICATORS = [
+    "eth_btc_log", "eth_btc_mom_30",
+    "dd_from_90_ath", "regime_50sma",
+]
+
+# Public alias: env / backtest / compare consume this list. Order is fixed
+# because tech_scale and policy networks slot features by index.
+INDICATORS = STOCKSTATS_INDICATORS + PHASE_B_INDICATORS
 
 TRAIN_END = "2025-02-11"
 TEST_START = "2025-02-12"

@@ -22,11 +22,12 @@ import argparse
 import shutil
 from pathlib import Path
 
+import numpy as np
 import pandas as pd
 import yfinance as yf
 from stockstats import wrap
 
-from shared.data_utils import INDICATORS
+from shared.data_utils import INDICATORS, STOCKSTATS_INDICATORS
 
 
 DATA_DIR = Path("data")
@@ -75,7 +76,7 @@ def _add_indicators(per_tic: pd.DataFrame) -> pd.DataFrame:
     column so the downstream long-form layout is preserved.
     """
     sdf = wrap(per_tic.copy())
-    for ind in INDICATORS:
+    for ind in STOCKSTATS_INDICATORS:
         _ = sdf[ind]  # triggers stockstats to compute and cache the column
     df = pd.DataFrame(sdf)
     if df.index.name == "date":
@@ -89,20 +90,54 @@ def main():
     out_path.parent.mkdir(parents=True, exist_ok=True)
 
     if out_path.exists() and not args.no_backup:
-        backup = out_path.with_name("crypto_btc_eth_ratio_processed.csv")
-        if not backup.exists():
-            shutil.copy2(out_path, backup)
-            print(f"  backed up existing dataset → {backup}")
+        # Pick a backup name that doesn't collide with an existing audit copy.
+        # The original 1-asset ratio file already lives at *ratio_processed.csv;
+        # subsequent rebuilds get *8ind_processed.csv etc.
+        candidates = [
+            "crypto_btc_eth_ratio_processed.csv",
+            "crypto_btc_eth_8ind_processed.csv",
+        ]
+        backup = None
+        for name in candidates:
+            candidate = out_path.with_name(name)
+            if not candidate.exists():
+                backup = candidate
+                break
+        if backup is None:
+            backup = out_path.with_name(
+                f"crypto_btc_eth_backup_{pd.Timestamp.now():%Y%m%d_%H%M%S}.csv"
+            )
+        shutil.copy2(out_path, backup)
+        print(f"  backed up existing dataset → {backup}")
 
     frames = []
     for yf_sym, tic in TICKERS:
         print(f"[fetch] {yf_sym} ({tic})  {args.start} → {args.end or 'today'}")
         per_tic = _fetch_one(yf_sym, tic, args.start, args.end)
         per_tic = _add_indicators(per_tic)
+        # Per-asset Phase B features: drawdown from 90d ATH, 50d SMA regime sign.
+        close = per_tic["close"].astype(float)
+        roll_max_90 = close.rolling(window=90, min_periods=1).max()
+        per_tic["dd_from_90_ath"] = (close / roll_max_90) - 1.0  # 0 at ATH, negative below
+        sma_50 = close.rolling(window=50, min_periods=1).mean()
+        per_tic["regime_50sma"] = np.sign(close - sma_50).astype(float)
         frames.append(per_tic)
         print(f"  {len(per_tic)} bars, dates {per_tic['date'].iloc[0]} → {per_tic['date'].iloc[-1]}")
 
     df = pd.concat(frames, ignore_index=True)
+
+    # Cross-asset Phase B features: log(ETH/BTC) and its 30d momentum. Same value
+    # is copied onto both the BTC and ETH rows for a given date so it slots into
+    # the standard per-asset tech_array layout without any env shape change.
+    wide = df.pivot(index="date", columns="tic", values="close").sort_index()
+    eth_btc_log = np.log(wide["ETH"].astype(float) / wide["BTC"].astype(float))
+    eth_btc_mom_30 = eth_btc_log - eth_btc_log.shift(30)
+    cross = pd.DataFrame({
+        "date": wide.index,
+        "eth_btc_log": eth_btc_log.values,
+        "eth_btc_mom_30": eth_btc_mom_30.values,
+    })
+    df = df.merge(cross, on="date", how="left")
 
     # Drop initial rows where indicators haven't warmed up enough — match the
     # original processed CSV's behavior of starting from a clean indicator state.

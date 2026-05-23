@@ -97,6 +97,15 @@ def _strategies_single() -> dict[str, np.ndarray]:
     if x_btc:
         out["FinRL-X N=3 (BTC reward)"] = _mean_curve(x_btc)
 
+    # Phase B.2/B.3 — relative-strength + drawdown + regime state.
+    v1_rs = _seed_curves(TRAINED / "finrl_v1" / "exp_4.3-relstrength")
+    if v1_rs:
+        out["v1 N=7 (relstrength)"] = _mean_curve(v1_rs)
+
+    x_rs = _seed_curves(TRAINED / "finrl_x" / "exp_4.3-relstrength")
+    if x_rs:
+        out["FinRL-X N=3 (relstrength)"] = _mean_curve(x_rs)
+
     mom = _seed_curves(TRAINED / "baselines" / "exp_5.3-mom90-freq7")
     if mom:
         out["Momentum L=90 F=7"] = _mean_curve(mom)
@@ -136,6 +145,15 @@ def _strategies_wf() -> dict[str, np.ndarray]:
     x_btc = _wf_curves(TRAINED / "finrl_x" / "exp_1.4-btc-num-wf")
     if x_btc:
         out["FinRL-X N=3 (BTC reward)"] = _mean_curve(x_btc)
+
+    # Phase B.2/B.3 — relative-strength + drawdown + regime state.
+    v1_rs = _wf_curves(TRAINED / "finrl_v1" / "exp_4.3-relstrength-wf")
+    if v1_rs:
+        out["v1 N=7 (relstrength)"] = _mean_curve(v1_rs)
+
+    x_rs = _wf_curves(TRAINED / "finrl_x" / "exp_4.3-relstrength-wf")
+    if x_rs:
+        out["FinRL-X N=3 (relstrength)"] = _mean_curve(x_rs)
 
     mom = _wf_curves(TRAINED / "baselines" / "exp_5.3-mom90-freq7")
     if mom:
