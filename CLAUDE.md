@@ -2,7 +2,7 @@
 
 ## Purpose
 
-Reinforcement learning for profitable BTC/ETH trading. This is a research project with the explicit goal of building agents that can trade profitably — not just a learning exercise.
+Reinforcement learning for profitable BTC/ETH trading. The goal is **growing a BTC stack** — measured in BTC, not USD. USD is treated as just another asset to rotate into/out of; "growing 1 BTC into N BTC over 3 years" is the success criterion, regardless of BTC's USD price. A USD-denominated return that's worse than HODL-BTC over the same period is *worse than doing nothing*, even if the USD number looks positive.
 
 ## Architecture
 
@@ -55,7 +55,7 @@ python -m compare              # side-by-side metrics + chart
 |--------------------|------------------------------------------------|----------------------------------------------------------|
 | Action semantics   | Quantity to buy/sell per asset (clipped)       | Raw scores → softmax (with implicit cash logit) → target weights |
 | Step rule          | Apply trade, capped by cash/holdings           | Rebalance to target weights, fees on \|Δnotional\|       |
-| Reward             | PnL × 2⁻¹⁶ (linear)                            | log(equity_t / equity_{t-1}) — compounding-natural       |
+| Reward             | PnL × 2⁻¹⁶ (linear) — *USD-numéraire, slated for replacement in Phase A.1* | log(equity_t / equity_{t-1}) — compounding-natural, *USD-numéraire, slated for replacement in Phase A.1* |
 | Cash handling      | Implicit residual                              | Explicit slot in the softmax                             |
 | Architectural lineage | FinRL `env_multiple_crypto.py` (Gymnasium-ported) | FinRL-X weight-centric architecture (paper arXiv:2603.21330) |
 
@@ -124,6 +124,11 @@ python -m finrl_x.train      --exp 1.3 --seed 0
 python -m finrl_v1.backtest  --exp 1.3 --seed 0
 python -m finrl_x.backtest   --exp 1.3 --seed 0
 python -m compare            --exp 1.3 --aggregate
+
+# BTC-denominated cross-strategy view (quarterly buckets + chart)
+python -m analyze_btc                  # both single-split and walk-forward
+python -m analyze_btc --single-only    # 2025-02 → 2026-05
+python -m analyze_btc --wf-only        # chained 2023 → 2026 OOS
 ```
 
 ### What NOT to do
@@ -149,4 +154,9 @@ python -m compare            --exp 1.3 --aggregate
 
 ## Goal (current)
 
-**Swing-trading signal generation, not autonomous trading.** A human reads the agent's output and acts. That means: low trade count, decisive cash/long flips, drawdowns a human can stomach holding through, interpretable timing. Continuous fine-grained rebalancing is *worse* than a sparser, more decisive policy even if the equity curves are similar — so favour experiments that reduce trade count / increase signal clarity over those that merely add return.
+**Grow the BTC stack via swing-trading signal generation.** Two things to remember every time you propose an experiment:
+
+1. **BTC is the numéraire.** A strategy that ends at < 1.0 BTC over its evaluation window is *strictly worse than HODL-BTC*. The headline metric is `final_BTC_equivalent = final_USD_equity / BTC_price[end]`, normalised so we start at 1.0. Always compute this alongside USD Sharpe/MaxDD. See `analyze_btc.py`.
+2. **Signal, not autopilot.** A human reads the agent's output and acts. That means: low trade count, decisive cash/long flips, drawdowns a human can stomach holding through, interpretable timing. Continuous fine-grained rebalancing is *worse* than a sparser, more decisive policy even if the equity curves are similar — so favour experiments that reduce trade count / increase signal clarity over those that merely add return.
+
+A win is "ended the period with more BTC than we started, while making few enough trades that a human could have executed them." Total USD return is a side-effect.

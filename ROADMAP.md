@@ -1,25 +1,42 @@
 # Experiment Roadmap
 
-Goal: maximize **risk-adjusted return per trade** on BTC/ETH. Three axes, all
-weighted equally:
+> **2026-05-23 reframe — read this first.** The project's objective is **growing a BTC stack** (BTC-numéraire), not growing a USD bag. A strategy that ends below 1.0 BTC-equivalent over its eval window is strictly worse than HODL-BTC. All earlier experiments (Phase 0 → 2.4 → 5.x) were optimised on USD-denominated reward — they are useful infrastructure and journaled below, but the *current* priority phases are **A → B → C → D** (added below the journal). Run `python -m analyze_btc` to see the BTC-denominated picture of everything we've built.
 
-1. **Return** — total return, CAGR
-2. **Risk** — max drawdown, downside deviation, Calmar
-3. **Turnover** — fewer, more decisive trades beat noisy ones (lower fees, less
-   slippage, more interpretable policies)
+## Goal (revised 2026-05-23)
 
-Baselines (test set Feb 2025 → Feb 2026, same data, same fees, same split):
+Grow BTC holdings. Treat USD as just another asset to rotate into/out of. Three axes:
 
-| Strategy            | Return  | Sharpe | MaxDD   | Trades/yr* |
-|---------------------|---------|--------|---------|------------|
-| FinRL v1 (units)    | +24.03% | 0.80   | 36.93%  | TBD        |
-| FinRL-X (weight)    | +17.92% | 0.92   | 10.78%  | TBD        |
-| Buy & Hold          | −3.39%  | 0.15   | 57.16%  | 1          |
+1. **BTC-stack growth** — `final_BTC_equivalent / start_BTC_equivalent` over the eval window. > 1.0 is the bar.
+2. **Drawdown a human can stomach** — max drawdown in *BTC terms* (not USD), measured on the same curve.
+3. **Trade count low enough for a human to execute** — swing-signal use case, ~10–20 trades/yr target.
 
-*Turnover counter not yet wired up — Experiment 0 fixes that. The numbers
-above are from the original single seed and predate Phase 0 instrumentation;
-keep them as a historical reference. Phase 0's multi-seed measurements
-under 0.2 / 0.3 are now the authoritative noise/gap floors.*
+USD return is a side-effect, not the objective. Sharpe is still useful as a noise filter on risk-adjusted return — but report it alongside the BTC-stack number, never instead of it.
+
+### BTC-numéraire reality check (2026-05-23)
+
+`analyze_btc.py` re-bases every promoted strategy's USD equity curve through BTC/USD, normalising to 1.0 at the start. End-of-period numbers are *BTC stacks*. `1.0` = "I'd have been better off doing nothing." Multi-seed strategies averaged across seeds.
+
+**Single split (test 2025-02-12 → 2026-05-14, BTC chopped sideways/down):**
+
+| Strategy             | Final BTC | vs HODL | BTC-CAGR | Read                              |
+|----------------------|----------:|--------:|---------:|-----------------------------------|
+| Momentum L=90 F=7    |    1.6813 | +68.1%  | +41.4%   | best — cash discipline pays here  |
+| v1 N=7 RL            |    1.4231 | +42.3%  | +26.5%   | meaningful BTC growth             |
+| Strict consensus     |    1.3158 | +31.6%  | +20.1%   | defensive, still positive         |
+| FinRL-X N=3          |    1.1528 | +15.3%  | +9.9%    | weakest — over-trades             |
+
+**Walk-forward chain (test 2023-01 → 2026-05, BTC went $29k → $80k):**
+
+| Strategy             | Final BTC | vs HODL | BTC-CAGR | Read                              |
+|----------------------|----------:|--------:|---------:|-----------------------------------|
+| Momentum L=90 F=7    |    0.5962 | −40.4%  | −13.7%   | least bad, still catastrophic     |
+| v1 N=7 RL            |    0.4133 | −58.7%  | −22.3%   | lost most of stack                |
+| FinRL-X N=3          |    0.3594 | −64.1%  | −25.4%   | lost two-thirds                   |
+| Strict consensus     |    0.3159 | −68.4%  | −28.1%   | "sleep at night" cost the most BTC |
+
+**The reframe:** In USD terms our agents look like they're "winning" (positive returns, decent Sharpe). In BTC terms — the actual goal — we've been *losing the BTC race every time BTC ripped*. The 2024Q1 row of `python -m analyze_btc` (every strategy down 30–40% of stack in one quarter) is the smoking gun: when BTC went $42k → $73k, the agents were in ETH or cash. The current reward function pays for the wrong thing. **Phase A fixes this.**
+
+---
 
 ---
 
@@ -47,29 +64,15 @@ Phase 0 (Instrumentation) has landed across four branches:
   and `report.png` (one 4-panel row per experiment: equity ±1σ, underwater,
   weight track, rolling 90-day Sharpe). Runs in <5 s offline.
 
-**Bars to clear for Phase 1+:**
-- A v1 experiment must move return mean by **> 6pp** or Sharpe by **> 1.0**
-  to escape the single-seed noise band measured in 0.2.
-- A FinRL-X experiment must move return mean by **> 3pp** or Sharpe by
-  **> 0.4** for the same reason.
-- Phase 1 winners ultimately have to be confirmed on walk-forward; the
-  single-split table is the cheap pre-screen.
+**Noise floor bars (still valid):**
+- A v1 experiment must move return mean by **> 6pp** (USD) or its BTC-stack equivalent by ≥10% to escape v1's single-seed noise band measured in 0.2.
+- A FinRL-X experiment must move return mean by **> 3pp** (USD) or BTC stack by ≥5%.
+- Single-split is the cheap pre-screen; walk-forward decides whether a result generalizes; **BTC-stack on walk-forward decides whether it's actually worth shipping**.
 
-**Proposed Phase 1 entry point:** **1.3 (turnover penalty).** Most direct
-knob on the "fewer trades" goal — both architectures over-trade on the
-single split (89 / 145 trades) and dramatically more on walk-forward
-(240 / 515). A `−κ · |Δw|` (or `−κ · |action|`) reward term should drop
-turnover ≥30% with negligible Sharpe impact at small κ; at large κ it
-becomes a B&H-or-cash gate. Plot the Pareto frontier per the roadmap.
+**Goal shifts (chronological):**
 
-**Goal shift (2026-05):** the goal was reframed from "autonomous allocator"
-to "**swing-trading signal generator**" — a human reads the agent's
-output and trades on it. That changes what's "good": **fewer, more
-decisive decisions** matter more than continuous compounding; per-trade
-quality and interpretability beat total return. This pushes
-Phase 2 (action-space) ahead of Phase 1 in priority — coarser decision
-cadence and discrete signals are structurally aligned with the use case.
-Sprint 1 was reordered to: 2.4 → 2.3 → 2.1 → 1.3 → 5.3 (momentum bench).
+- **2026-05 (v1):** reframed from "autonomous allocator" to "**swing-trading signal generator**" — fewer, more decisive decisions matter more than continuous compounding. Pushed Phase 2 (action-space) ahead of Phase 1.
+- **2026-05-23 (v2):** reframed objective from USD return to **BTC-stack growth**. All USD-denominated reward functions are now obsolete as final objectives. The Phase 1 / 2 / 3+ catalog below remains valid as research surface area, but is *subordinate* to the new Phase A–D priorities introduced after the journal.
 
 ---
 
@@ -374,7 +377,179 @@ the template.
 
 ---
 
-## Phase 1 — Reward shaping (cheapest wins, biggest leverage on Goal)
+# Priority phases (added 2026-05-23) — Realign to BTC numéraire
+
+These supersede the Phase 1 → 6 ordering below. Phase 1 → 6 stay as
+research surface area but only get touched once A → B → D produce
+something that actually grows the BTC stack on walk-forward.
+
+The acceptance bar for every experiment in A → D:
+
+> **Walk-forward chained 2023→2026, final BTC stack ≥ 1.0**, with BTC-MaxDD ≤ 35% and ≤ 25 trades/year. (Today's best — momentum L=90 — sits at 0.60 BTC final.)
+
+---
+
+## Phase A — Re-anchor the objective (single highest-leverage block)
+
+The core hypothesis: agents lose BTC because the reward never asked them to keep BTC. Fix the reward, get the rest "for free" with the existing state and architecture.
+
+### A.1 — BTC-numéraire reward (both envs)
+
+**What to change:**
+- `finrl_v1/env_crypto.py`: replace `reward = pnl * (2 ** REWARD_SCALING)` with `reward = log(btc_eq_t / btc_eq_{t-1})` where `btc_eq = total_USD_equity / btc_price_at_step`.
+- `finrl_x/env_weight.py`: replace `reward = log(equity_t / equity_{t-1})` with the same BTC-denominated log return.
+
+**Implementation notes:**
+- Both envs already track `self.price` per step → pull BTC's index from `self.tic_index_map['BTC']` (or hardcode index 0 since BTC is always first in `crypto_btc_eth_processed.csv`).
+- For macro-step (`decision_freq>1`) the reward is `log(btc_eq[t+N] / btc_eq[t])`, same as the current N-day USD reward but BTC-denominated.
+- Episodes terminate the same way — bankruptcy check unchanged (it's a USD floor, which is fine; an agent at 0 USD also has 0 BTC).
+- **Keep** the existing USD-equity trail (`self.values` / `self.daily_values`) — backtest still needs USD curves for fee accounting and human reporting. Just *add* a BTC-equity trail alongside it for the new metrics.
+
+**Backtest changes:**
+- `shared/data_utils.py` or a new `shared/btc_metrics.py`: add `btc_curve_from_usd(usd_values, btc_prices_aligned)` → returns the normalised BTC curve.
+- `finrl_v1/backtest.py`, `finrl_x/backtest.py`, `baselines/momentum.py`, `baselines/consensus.py`: also write `btc_final`, `btc_max_dd`, `btc_cagr` to `results.json`.
+- `compare.py --aggregate`: add the BTC columns to the printout. Make `btc_final` the leftmost column.
+
+**Exp IDs:**
+- `1.4-btc-num` for the reward change alone (3 seeds, single split + WF, both envs).
+- Same N=7 / N=3 macro-step from 2.4 so this is one-knob-at-a-time vs the current promoted configs.
+
+**Expected outcome:**
+- v1 N=7 (USD-reward) WF: final BTC 0.41. Target with BTC-reward: ≥ 0.85 (matching momentum) or > 1.0 (beating momentum).
+- If the policy still ends < 0.6 BTC, the reward is correct but the state can't see what it needs → escalate to Phase B.
+- If the policy ends > 1.0 BTC, **this is the moment to ship the first version**.
+
+**Branch:** `exp/1.4-btc-num`. **Effort:** 3–4 hours of code, ~2 hours of training (100k timesteps × 3 seeds × 2 envs × 2 horizons). Walk-forward retrain is the slow part.
+
+### A.2 — Reporting harness for BTC numéraire (one-time infra)
+
+Already partly built in `analyze_btc.py` (2026-05-23). Promote it:
+- Move BTC curve construction into `shared/btc_metrics.py` so it's reused by backtest, compare, and report.
+- `report.py`: add a "BTC equity" panel to each experiment row (alongside USD equity).
+- Every results JSON written after A.1 lands must include the BTC columns.
+
+**Branch:** lands inside `exp/1.4-btc-num`. **Effort:** 1 hour.
+
+### A.3 — Drawdown-on-BTC penalty (v1 only, after A.1 lands)
+
+Once reward is BTC-native, add `−λ · max(0, btc_drawdown_t − ε)` to the step reward. Sweep `ε ∈ {5%, 10%, 20%}` and `λ ∈ {0.5, 2.0}`. This is the same idea as legacy 1.2 but in the right numéraire — the goal is BTC-MaxDD ≤ 20% on WF without giving back the final stack.
+
+**Branch:** `exp/1.5-btc-dd-penalty`. **Run only if A.1 succeeds and BTC-MaxDD is still > 25%.**
+
+---
+
+## Phase B — State that lets the policy decide in BTC terms
+
+Only run B once A.1 is committed. If A.1 already gets us > 1.0 BTC stack on WF, B is optional. If A.1 gets us 0.6–1.0 BTC, B is mandatory.
+
+### B.1 — Verify the cash slot is actually used
+
+After A.1, cash should naturally become "wait out a BTC drawdown." Add an instrumentation pass:
+- Log time-in-cash per WF window.
+- Plot cash usage vs BTC drawdown from ATH per window in `report.py`.
+
+If cash usage doesn't correlate with BTC drawdowns, the policy has the slot but the state isn't telling it when to use it → B.2.
+
+**Branch:** `exp/2.6-cash-instrumentation`. **Effort:** 1 hour.
+
+### B.2 — Relative-strength + drawdown state features
+
+Add to the per-step observation in both envs:
+- `log(ETH_price / BTC_price)` — ETH/BTC relative price (level).
+- 30-day momentum of `ETH/BTC`.
+- BTC drawdown from rolling-90-day ATH.
+- ETH drawdown from rolling-90-day ATH.
+
+These are the actual signals a human swing trader uses. Update `shared/data_utils.py::INDICATORS` and regenerate the processed CSV.
+
+**Branch:** `exp/4.3-relstrength-state`. **Effort:** 2 hours.
+
+### B.3 — Regime indicator
+
+Single binary feature: `sign(BTC_close - BTC_50d_SMA)`. The policy conditions on "are we in a BTC uptrend." Equally trivial to add; same dataset rebuild.
+
+**Branch:** `exp/4.4-regime-state`. Run as a small follow-up to B.2 or skip if B.2 already moves the needle.
+
+### B.4 — Curriculum: train on a bear-inclusive window
+
+After B.2, retrain v1 N=7 + BTC reward on a window that *includes* the 2022 BTC bear (e.g. train 2021-01 → 2023-12, test 2024-01+). The policy should see what a real drawdown looks like with the new reward.
+
+**Branch:** `exp/0.6-bear-curriculum`. **Effort:** trivial — just date ranges in `shared/data_utils.py::split_data`. Use `--walkforward` with adjusted dates.
+
+---
+
+## Phase C — Algorithmic depth (only after A+B prove framing is correct)
+
+The bar to enter Phase C: A+B produced a policy with WF final BTC > 1.0. If that hasn't happened, more algorithm capacity won't fix anything — the issue is the objective, not the learner.
+
+### C.1 — SAC swap (both envs)
+
+PPO is on-policy; rare regime transitions (bull→bear, bear→bull) get few visits. SAC has a replay buffer and reuses every transition. `sb3.SAC` is a drop-in for `sb3.PPO` in both `train.py`. Same hyperparameters at first cut.
+
+**Branch:** `exp/3.1-sac`. **Effort:** 2 hours code, ~3 hours train. Trains slower per step but converges faster on small datasets.
+
+### C.2 — Recurrent policy (PPO-LSTM, both envs)
+
+`sb3_contrib.RecurrentPPO`. Give the policy a 30-step state hidden vector. Should help on regime persistence. Compare WF Sharpe + final-BTC stack vs vanilla PPO.
+
+**Branch:** `exp/3.2-ppo-lstm`. **Effort:** 2 hours code, ~3 hours train.
+
+### C.3 — Distributional critic (X-only first)
+
+QR-DQN-style quantile critic, but for the actor-critic setting (e.g. IQAC or simply add a quantile head to PPO's value network). Lets the policy reason about "I don't know — go to cash." High-value for swing trading. Start with FinRL-X since its softmax + cash slot is the natural place.
+
+**Branch:** `exp/3.3-distributional`. **Effort:** 1 full day (no SB3 built-in — needs custom).
+
+---
+
+## Phase D — Stress tests (mandatory before any production claim)
+
+### D.1 — Walk-forward with BTC reward
+
+Same harness as `exp_2.4-N7-wf` but on the A.1 policy. Acceptance: chained BTC stack > 1.0. **This is the gate to consider anything ship-ready.**
+
+**Branch:** lands inside `exp/1.4-btc-num` as the WF leg.
+
+### D.2 — 2022 bear stress
+
+Hold out 2022 entirely (BTC $69k → $16k). Train on 2021 + 2023+, evaluate on 2022 only. The policy *must* go to USD here — if it stays in BTC and eats the −76% drawdown, the BTC reward isn't being learned.
+
+**Branch:** `exp/6.2-bear-2022`. **Effort:** 1 hour (date range only) + train time.
+
+### D.3 — Next-bar execution
+
+Currently: decide at close[t], trade at close[t]. Real-world: decide at close[t], trade at open[t+1]. Re-backtest the A.1 winner with a one-bar gap. Sharpe + BTC stack typically lose 15–30%. If A.1 ends > 1.0 BTC and survives D.3 above 1.0, the strategy is robust.
+
+**Branch:** `exp/6.3-next-bar`. **Effort:** 2 hours (env tweak only, no retrain).
+
+### D.4 — Bootstrap CIs on the BTC stack
+
+Block-bootstrap the WF chained equity (90-day blocks, 1000 resamples). Report 5th/50th/95th percentile of final BTC. Tells us whether the final-BTC number is "0.8 ± 0.4" or "0.8 ± 0.05".
+
+**Branch:** `exp/6.5-bootstrap-ci`. **Effort:** 2 hours, analysis only.
+
+---
+
+## Order of operations (added 2026-05-23)
+
+```
+A.1 + A.2 → D.1   (first gate: does BTC reward alone fix the problem?)
+        ↓ if BTC stack ≥ 1.0 → ship a v0 of --live CLI
+        ↓ if BTC stack 0.6–1.0
+A.3 + B.1 + B.2 → D.1 again
+        ↓ if still < 1.0
+B.4 (bear curriculum) → D.2 → D.1
+        ↓ if STILL < 1.0
+C.1 (SAC) → C.2 (LSTM) → D.1 → D.3 → D.4
+```
+
+The legacy Phase 1 → 6 below is preserved as research surface area. Pick from it only when A → D have exhausted their lower-cost wins.
+
+---
+
+## Phase 1 — Reward shaping (USD-numéraire, legacy)
+
+> **Status: superseded by Phase A.1 for the *primary* reward, but 1.2/1.3/1.4 reward-shaping ideas still apply once the numéraire is BTC.** Translate the formulas below to BTC-denominated `log_return` before re-running. Phase A.3 is the BTC-translated version of 1.2.
 
 The reward function *is* the objective. Most "RL agents trade too much" bugs
 are reward bugs.
@@ -716,6 +891,18 @@ relative-momentum quirks.
 ---
 
 ## Suggested execution order
+
+**Live order (as of 2026-05-23):** Phase A → D first, then return to the legacy table below only if A–D produces a winner worth tuning.
+
+| Sprint | Focus                                  | Experiments                                | Time      |
+|--------|----------------------------------------|--------------------------------------------|-----------|
+| **A**  | **BTC-numéraire reward + reporting**   | **A.1 + A.2 → D.1 walk-forward gate**      | **1 day** |
+| B      | State for BTC-relative decisions       | B.1 → B.2 → B.3 (gated on D.1 < 1.0 BTC)   | 1 day     |
+| B'     | Bear curriculum                        | B.4 → D.2                                  | 0.5 day   |
+| C      | Algorithm capacity (only if A+B short) | C.1 (SAC) → C.2 (LSTM) → optional C.3      | 2 days    |
+| D      | Stress tests on the winner             | D.3 (next-bar) → D.4 (bootstrap CI)        | 0.5 day   |
+
+### Legacy USD-numéraire plan (pre-2026-05-23, kept for reference)
 
 | Sprint | Focus                          | Experiments                          | Days |
 |--------|--------------------------------|--------------------------------------|------|
