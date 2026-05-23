@@ -79,13 +79,23 @@ def _strategies_single() -> dict[str, np.ndarray]:
     """Mean USD-equity curves for each strategy on the single test split."""
     out: dict[str, np.ndarray] = {}
 
+    # Legacy USD-reward winners (kept for direct comparison vs the BTC-reward version).
     v1 = _seed_curves(TRAINED / "finrl_v1" / "exp_2.4-N7")
     if v1:
-        out["v1 N=7 RL"] = _mean_curve(v1)
+        out["v1 N=7 (USD reward)"] = _mean_curve(v1)
 
     x = _seed_curves(TRAINED / "finrl_x" / "exp_2.4-N3")
     if x:
-        out["FinRL-X N=3"] = _mean_curve(x)
+        out["FinRL-X N=3 (USD reward)"] = _mean_curve(x)
+
+    # Phase A.1 — BTC-numéraire reward.
+    v1_btc = _seed_curves(TRAINED / "finrl_v1" / "exp_1.4-btc-num")
+    if v1_btc:
+        out["v1 N=7 (BTC reward)"] = _mean_curve(v1_btc)
+
+    x_btc = _seed_curves(TRAINED / "finrl_x" / "exp_1.4-btc-num")
+    if x_btc:
+        out["FinRL-X N=3 (BTC reward)"] = _mean_curve(x_btc)
 
     mom = _seed_curves(TRAINED / "baselines" / "exp_5.3-mom90-freq7")
     if mom:
@@ -109,13 +119,23 @@ def _strategies_wf() -> dict[str, np.ndarray]:
     """Mean USD-equity walk-forward chained curves per strategy."""
     out: dict[str, np.ndarray] = {}
 
+    # Legacy USD-reward winners.
     v1 = _wf_curves(TRAINED / "finrl_v1" / "exp_2.4-N7-wf")
     if v1:
-        out["v1 N=7 RL"] = _mean_curve(v1)
+        out["v1 N=7 (USD reward)"] = _mean_curve(v1)
 
     x = _wf_curves(TRAINED / "finrl_x" / "exp_2.4-N3-wf")
     if x:
-        out["FinRL-X N=3"] = _mean_curve(x)
+        out["FinRL-X N=3 (USD reward)"] = _mean_curve(x)
+
+    # Phase A.1 — BTC-numéraire reward.
+    v1_btc = _wf_curves(TRAINED / "finrl_v1" / "exp_1.4-btc-num-wf")
+    if v1_btc:
+        out["v1 N=7 (BTC reward)"] = _mean_curve(v1_btc)
+
+    x_btc = _wf_curves(TRAINED / "finrl_x" / "exp_1.4-btc-num-wf")
+    if x_btc:
+        out["FinRL-X N=3 (BTC reward)"] = _mean_curve(x_btc)
 
     mom = _wf_curves(TRAINED / "baselines" / "exp_5.3-mom90-freq7")
     if mom:

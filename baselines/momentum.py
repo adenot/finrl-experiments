@@ -26,6 +26,7 @@ import numpy as np
 import pandas as pd
 import matplotlib.pyplot as plt
 
+from shared.btc_metrics import btc_eq_curve, btc_max_drawdown, btc_cagr, btc_metrics
 from shared.data_utils import load_data, df_to_arrays, split_data, INDICATORS
 from shared.runs import run_dir, save_results
 from shared.walkforward import iter_windows
@@ -172,7 +173,10 @@ def simulate_momentum(
 
 def _print_one(res: dict, header: str, bh_return: float | None = None) -> None:
     print(header)
-    print(f"  Return:         {res['total_return']:+.2f}%")
+    if "btc_final" in res:
+        print(f"  BTC stack:      {res['btc_final']:.4f}  (1.0 = HODL BTC,  CAGR {res['btc_cagr']:+.2f}%)")
+        print(f"  BTC MaxDD:      {res['btc_max_drawdown']:.2f}%")
+    print(f"  Return (USD):   {res['total_return']:+.2f}%")
     if bh_return is not None:
         print(f"  Buy & hold:     {bh_return:+.2f}%")
     print(f"  Sharpe:         {res['sharpe']:.2f}")
@@ -224,7 +228,12 @@ def _run_single(lookback: int, freq: int, exp: str) -> dict:
     decisions_in_warmup = warmup // freq
     target_weights = sim["target_weights"][decisions_in_warmup:]
 
+    # BTC-numéraire: BTC prices for the test window only — same length as `values`.
+    btc_prices_for_curve = test_price[:, 0][: len(values)]
+    btc_curve = btc_eq_curve(values, btc_prices_for_curve)
+
     res = _curve_metrics(values)
+    res.update(btc_metrics(values, btc_prices_for_curve))
     res.update({
         "version": VERSION,
         "exp": exp,
@@ -236,6 +245,8 @@ def _run_single(lookback: int, freq: int, exp: str) -> dict:
         "time_in_market": sim["time_in_market"],
         "values": values,
         "target_weights": target_weights,
+        "btc_prices": btc_prices_for_curve.tolist(),
+        "btc_values": btc_curve.tolist(),
     })
 
     out_dir = run_dir(VERSION, exp=exp, seed=0)
@@ -253,7 +264,9 @@ def _run_single(lookback: int, freq: int, exp: str) -> dict:
 def _run_walkforward(lookback: int, freq: int, exp: str) -> dict:
     df = load_data()
     chained: list[float] = [INITIAL_CAPITAL]
+    chained_btc: list[float] = [1.0]
     last_capital = float(INITIAL_CAPITAL)
+    last_btc_stack = 1.0
     per_window: list[dict] = []
 
     all_dates = pd.to_datetime(sorted(df["date"].unique()))
@@ -276,6 +289,7 @@ def _run_walkforward(lookback: int, freq: int, exp: str) -> dict:
         # chained equity reflects only the test segment.
         warmup = te_start_idx - seg_start  # number of warmup daily bars
         values = sim["values"][warmup:] if warmup < len(sim["values"]) else sim["values"]
+        window_btc_prices = full_price_all[te_start_idx:te_end_idx, 0][: len(values)]
 
         # Re-anchor to last_capital so the chained curve compounds correctly.
         if len(values) >= 2:
@@ -284,6 +298,11 @@ def _run_walkforward(lookback: int, freq: int, exp: str) -> dict:
             scaled = [v * scale for v in values]
             chained.extend(scaled[1:])
             last_capital = float(scaled[-1])
+
+            window_btc_curve = btc_eq_curve(values, window_btc_prices)
+            scaled_btc = window_btc_curve * (last_btc_stack / window_btc_curve[0])
+            chained_btc.extend(scaled_btc[1:].tolist())
+            last_btc_stack = float(scaled_btc[-1])
         per_window.append({"window": w, "trades": sim["trades"],
                            "turnover": sim["turnover"],
                            "time_in_market": sim["time_in_market"]})
@@ -292,6 +311,7 @@ def _run_walkforward(lookback: int, freq: int, exp: str) -> dict:
         raise SystemExit("No walk-forward windows produced — check data.")
 
     metrics = _curve_metrics(chained)
+    chained_btc_arr = np.asarray(chained_btc, dtype=np.float64)
     agg = {
         "version": VERSION,
         "exp": exp,
@@ -304,6 +324,10 @@ def _run_walkforward(lookback: int, freq: int, exp: str) -> dict:
         "turnover": float(sum(r["turnover"] for r in per_window)),
         "time_in_market": float(np.mean([r["time_in_market"] for r in per_window])),
         "values": chained,
+        "btc_values": chained_btc,
+        "btc_final": float(chained_btc_arr[-1]),
+        "btc_max_drawdown": btc_max_drawdown(chained_btc_arr),
+        "btc_cagr": btc_cagr(chained_btc_arr),
         **metrics,
     }
 

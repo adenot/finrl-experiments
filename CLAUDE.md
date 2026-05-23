@@ -84,29 +84,33 @@ benchmarks → robustness.
 
 ### Workflow per experiment
 
-1. **Read `ROADMAP.md`**, pick the experiment, note its ID (e.g. `1.3 — Turnover penalty`).
-2. **Create a branch**: `git checkout -b exp/<id>-<short-name>` (e.g. `exp/1.3-turnover-penalty`).
-   One experiment per branch — never mix.
-3. **Implement against both `finrl_v1` and `finrl_x`** unless the experiment is explicitly
+All experiments live on `main`. No experiment branches. Code changes and
+artifact dirs are the audit trail — never delete an experiment's
+artifact dir even if the experiment lost. **Promotion rule:** an
+experiment wins only if it improves ≥2 of {BTC stack, BTC-MaxDD,
+Trades/yr} without hurting the third by more than its noise band. Pure
+return wins (USD or BTC) are suspect.
+
+1. **Read `ROADMAP.md`**, pick the experiment, note its ID (e.g. `1.4 — BTC-numéraire reward`).
+2. **Implement against both `finrl_v1` and `finrl_x`** unless the experiment is explicitly
    flagged "v1-only" or "X-only" in the roadmap. Symmetry is the whole point of having
    parallel implementations.
-4. **Vary one thing at a time.** Don't bundle a reward change with a hyperparameter change.
-   If two things both look promising, branch each separately.
-5. **Train at least 3 seeds.** Append `--seed N` (added in Experiment 0.2) and run per
-   seed, saving to `trained_models/<version>/exp_<id>/seed_<N>/`.
-6. **Backtest** with the matching `python -m <version>.backtest --exp <id>` flag (also
-   added in 0.2). Each seed's metrics get logged to `trained_models/<version>/exp_<id>/results.json`.
-7. **Aggregate**: `python -m compare --exp <id> --aggregate` prints mean ± std per metric
+3. **Vary one thing at a time.** Don't bundle a reward change with a hyperparameter change.
+   If two things both look promising, run each separately under different exp IDs.
+4. **Train at least 3 seeds.** Append `--seed N` and run per seed, saving to
+   `trained_models/<version>/exp_<id>/seed_<N>/`.
+5. **Backtest** with the matching `python -m <version>.backtest --exp <id>` flag. Each
+   seed's metrics get logged to `trained_models/<version>/exp_<id>/seed_<N>/results.json`.
+6. **Aggregate**: `python -m compare --exp <id> --aggregate` prints mean ± std per metric
    across seeds and writes `trained_models/comparison_<id>.png`.
-8. **Decide promotion** using the ROADMAP rule: an experiment wins only if it improves
-   ≥2 of {Sharpe, MaxDD, Trades/yr} without hurting the third by more than its noise band.
-   Pure return wins are suspect.
-9. **Record results** in `ROADMAP.md` under the experiment's heading: a one-row metrics
-   table (mean ± std across seeds) for v1, FinRL-X, and the baseline. Note whether
-   it was promoted.
-10. **If promoted**, merge to `main`, add a row to `compare.py`'s row list, and tag the
-    commit `exp-<id>`. If not promoted, leave the branch unmerged (don't delete — the
-    code is the audit trail).
+7. **Decide promotion** using the rule above.
+8. **Record results** in `ROADMAP.md` under the experiment's heading: a one-row metrics
+   table (mean ± std across seeds) for v1, FinRL-X, and the baseline. **Always include
+   the BTC-stack number alongside USD-side metrics.** Note whether it was promoted, and
+   for dead-ends include an explicit "DO NOT RETRY because …" block.
+9. **If promoted**, add a row to `compare.py`'s `PROMOTED` list. Commit on `main` with a
+   message like `exp 1.4 — promoted: <one-line result>`. **Never delete losing
+   experiment dirs** — they are the journal.
 
 ### Quick commands
 

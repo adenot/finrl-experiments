@@ -10,9 +10,12 @@ notional traded. This mirrors FinRL-X's weight-centric architecture: the
 policy expresses *desired allocation*, not trade quantities — execution
 is a pure function of (current state, target weights).
 
-Reward is the per-step log return of total equity, which is the natural
-choice for a multi-step compounding allocator (sum of log returns over
-the episode = log of final/initial equity).
+Reward is the per-macro-step log return of the **BTC-equivalent** stack
+(`equity_USD / BTC_price`). Aligned with the project goal of growing a
+BTC stack. Holding BTC ⇒ 0 reward, holding ETH > BTC ⇒ positive, holding
+cash through a BTC drawdown ⇒ positive. The cumulative sum of these
+rewards equals `log(final_BTC_eq / initial_BTC_eq)` — the headline
+metric for any A.1+ experiment.
 """
 
 from __future__ import annotations
@@ -51,6 +54,10 @@ class WeightCryptoEnv(gym.Env):
         self.crypto_num = self.price_array.shape[1]
         self.max_step = self.price_array.shape[0] - lookback - 1
 
+        # BTC-numéraire reward: index of BTC's column in price_array.
+        # df_to_arrays sorts tickers alphabetically → BTC is index 0 by default.
+        self.btc_index = int(config.get("btc_index", 0))
+
         self.tech_scale = config.get("tech_scale")
         if self.tech_scale is None:
             scale = np.max(np.abs(self.tech_array), axis=0)
@@ -82,6 +89,7 @@ class WeightCryptoEnv(gym.Env):
 
         target_w = self._action_to_weights(action)  # asset weights only
         pre_step_equity = float(self.total_asset)
+        pre_btc_eq = float(self.btc_eq)
         total_value = self.cash + float((self.stocks * price).sum())
         if total_value <= 0:
             self.episode_return = 0.0
@@ -121,6 +129,7 @@ class WeightCryptoEnv(gym.Env):
         # Record equity at the rebalance bar before any forward holding.
         post_rebalance_value = self.cash + float((self.stocks * price).sum())
         self.daily_values.append(post_rebalance_value)
+        self.btc_daily_values.append(post_rebalance_value / float(price[self.btc_index]))
         if float((self.stocks * price).sum()) > 1e-9:
             self._steps_in_market += 1
         self._steps_total += 1
@@ -134,17 +143,21 @@ class WeightCryptoEnv(gym.Env):
             price = self.price_array[self.time]
             held_value = self.cash + float((self.stocks * price).sum())
             self.daily_values.append(held_value)
+            self.btc_daily_values.append(held_value / float(price[self.btc_index]))
             if float((self.stocks * price).sum()) > 1e-9:
                 self._steps_in_market += 1
             self._steps_total += 1
 
         new_value = self.cash + float((self.stocks * price).sum())
-        # Log-return reward over the full macro-step — compounding-friendly,
-        # scale-invariant. With decision_freq>1 this is the realized N-day
-        # return for the decision, which is the right credit-assignment signal.
-        reward = float(np.log(max(new_value, 1e-9) / max(pre_step_equity, 1e-9)))
+        new_btc_eq = new_value / float(price[self.btc_index])
+        # BTC-numéraire log-return reward over the macro-step. Compounding-friendly,
+        # scale-invariant, and aligned with the project goal (grow the BTC stack).
+        # Holding BTC ⇒ 0 reward (correct baseline). Holding ETH while ETH > BTC
+        # ⇒ positive. Holding cash while BTC drops ⇒ positive.
+        reward = float(np.log(max(new_btc_eq, 1e-12) / max(pre_btc_eq, 1e-12)))
         reward *= self.reward_scaling
         self.total_asset = new_value
+        self.btc_eq = new_btc_eq
         self.episode_return = self.total_asset / self.initial_cash
         self.time_in_market = self._steps_in_market / max(self._steps_total, 1)
 
@@ -191,6 +204,11 @@ class WeightCryptoEnv(gym.Env):
         # so downstream Sharpe/MaxDD remain in daily resolution regardless of
         # decision_freq. The opening value seeds the curve.
         self.daily_values = [float(self.initial_cash)]
+        # BTC-equivalent stack alongside the USD trail. Reward and backtest
+        # consume this directly so the numéraire stays BTC end-to-end.
+        start_btc_price = float(self.price_array[self.time, self.btc_index])
+        self.btc_eq = float(self.initial_cash) / start_btc_price
+        self.btc_daily_values = [self.btc_eq]
 
     def _get_state(self):
         price = self.price_array[self.time]

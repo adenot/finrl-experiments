@@ -9,6 +9,7 @@ import matplotlib.pyplot as plt
 from stable_baselines3 import PPO
 
 from finrl_x.env_weight import WeightCryptoEnv
+from shared.btc_metrics import btc_eq_curve, btc_max_drawdown, btc_cagr, btc_metrics, btc_prices_from_price_array
 from shared.data_utils import load_data, df_to_arrays, split_data, INDICATORS
 from shared.runs import run_dir, save_results
 from shared.walkforward import iter_windows
@@ -81,7 +82,12 @@ def _backtest_one_window(train_df: pd.DataFrame, test_df: pd.DataFrame,
     # curve and Sharpe stay comparable across decision_freq values.
     portfolio_values = list(map(float, test_env.daily_values))
 
+    btc_prices = btc_prices_from_price_array(test_price, test_env.btc_index)
+    btc_prices_aligned = btc_prices[test_env.lookback - 1 : test_env.lookback - 1 + len(portfolio_values)]
+    btc_curve = btc_eq_curve(portfolio_values, btc_prices_aligned)
+
     res = _curve_metrics(portfolio_values)
+    res.update(btc_metrics(portfolio_values, btc_prices_aligned))
     res.update({
         "version": VERSION,
         "seed": seed,
@@ -91,13 +97,18 @@ def _backtest_one_window(train_df: pd.DataFrame, test_df: pd.DataFrame,
         "time_in_market": float(test_env.time_in_market),
         "values": portfolio_values,
         "target_weights": target_weights,
+        "btc_prices": btc_prices_aligned.tolist(),
+        "btc_values": btc_curve.tolist(),
     })
     return res
 
 
 def _print_one(res: dict, header: str, bh_return: float | None = None) -> None:
     print(header)
-    print(f"  Return:         {res['total_return']:+.2f}%")
+    if "btc_final" in res:
+        print(f"  BTC stack:      {res['btc_final']:.4f}  (1.0 = HODL BTC,  CAGR {res['btc_cagr']:+.2f}%)")
+        print(f"  BTC MaxDD:      {res['btc_max_drawdown']:.2f}%")
+    print(f"  Return (USD):   {res['total_return']:+.2f}%")
     if bh_return is not None:
         print(f"  Buy & hold:     {bh_return:+.2f}%")
     print(f"  Sharpe:         {res['sharpe']:.2f}")
@@ -169,7 +180,9 @@ def _backtest_walkforward(seed: int, exp: str, decision_freq: int = 1) -> dict:
     df = load_data()
     per_window: list[dict] = []
     chained_curve: list[float] = [INITIAL_CAPITAL]
+    chained_btc: list[float] = [1.0]
     last_capital = float(INITIAL_CAPITAL)
+    last_btc_stack = 1.0
 
     for w, (tr, te) in enumerate(iter_windows(df)):
         out_dir = run_dir(VERSION, exp=exp, window=w, seed=seed)
@@ -187,10 +200,16 @@ def _backtest_walkforward(seed: int, exp: str, decision_freq: int = 1) -> dict:
         chained_curve.extend(scaled[1:].tolist())
         last_capital = float(scaled[-1])
 
+        btc_curve = np.asarray(res["btc_values"], dtype=np.float64)
+        scaled_btc = btc_curve * (last_btc_stack / btc_curve[0])
+        chained_btc.extend(scaled_btc[1:].tolist())
+        last_btc_stack = float(scaled_btc[-1])
+
     if not per_window:
         raise SystemExit("No walk-forward window models found — train first with --walkforward.")
 
     chained_metrics = _curve_metrics(chained_curve)
+    chained_btc_arr = np.asarray(chained_btc, dtype=np.float64)
     agg = {
         "version": VERSION,
         "exp": exp,
@@ -202,6 +221,10 @@ def _backtest_walkforward(seed: int, exp: str, decision_freq: int = 1) -> dict:
         "turnover": float(sum(r["turnover"] for r in per_window)),
         "time_in_market": float(np.mean([r["time_in_market"] for r in per_window])),
         "values": chained_curve,
+        "btc_values": chained_btc,
+        "btc_final": float(chained_btc_arr[-1]),
+        "btc_max_drawdown": btc_max_drawdown(chained_btc_arr),
+        "btc_cagr": btc_cagr(chained_btc_arr),
         **chained_metrics,
     }
     agg_path = run_dir(VERSION, exp=exp) / f"walkforward_seed_{seed}.json"

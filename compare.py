@@ -14,6 +14,7 @@ import numpy as np
 import matplotlib.pyplot as plt
 from stable_baselines3 import PPO
 
+from shared.btc_metrics import btc_metrics
 from shared.data_utils import load_data, df_to_arrays, split_data, INDICATORS
 from shared.runs import list_seed_dirs, load_results, run_dir
 from finrl_v1.env_crypto import CryptoEnv
@@ -24,7 +25,8 @@ INITIAL_CAPITAL = 1_000_000
 BUY_COST = 0.001
 SELL_COST = 0.001
 
-SCALAR_KEYS = ("total_return", "sharpe", "max_drawdown", "final",
+SCALAR_KEYS = ("btc_final", "btc_max_drawdown", "btc_cagr",
+               "total_return", "sharpe", "max_drawdown", "final",
                "trades", "turnover", "time_in_market")
 
 # Promoted experiments — see ROADMAP. Each entry is rendered as an extra
@@ -65,7 +67,8 @@ def run_episode(env, model):
     }
 
 
-def metrics(values: np.ndarray, label: str, trade_stats: dict | None = None) -> dict:
+def metrics(values: np.ndarray, label: str, trade_stats: dict | None = None,
+            btc_prices: np.ndarray | None = None) -> dict:
     arr = np.asarray(values, dtype=np.float64)
     total_return = (arr[-1] / arr[0] - 1) * 100
     daily = np.diff(arr) / arr[:-1]
@@ -76,7 +79,7 @@ def metrics(values: np.ndarray, label: str, trade_stats: dict | None = None) -> 
     peak = np.maximum.accumulate(arr)
     max_dd = ((peak - arr) / peak).max() * 100
     stats = trade_stats or {}
-    return {
+    out = {
         "label": label,
         "total_return": total_return,
         "sharpe": sharpe,
@@ -87,16 +90,28 @@ def metrics(values: np.ndarray, label: str, trade_stats: dict | None = None) -> 
         "turnover": float(stats.get("turnover", 0.0)),
         "time_in_market": float(stats.get("time_in_market", 0.0)),
     }
+    if btc_prices is not None:
+        # Align lengths: equity trail and BTC price series can differ by one
+        # bar (env's initial value vs first traded bar). Take the shared head.
+        n = min(len(arr), len(btc_prices))
+        out.update(btc_metrics(arr[:n], np.asarray(btc_prices)[:n]))
+    return out
 
 
 def _print_baseline_table(rows):
     print()
-    header = (f"{'Strategy':<26}{'Return':>10}{'Sharpe':>10}{'MaxDD':>10}"
-              f"{'Final $':>16}{'Trades':>9}{'Turnover':>14}{'TimeInMkt':>11}")
+    header = (f"{'Strategy':<26}{'BTC':>9}{'BTC-DD':>10}{'Return':>10}{'Sharpe':>10}"
+              f"{'MaxDD':>10}{'Final $':>16}{'Trades':>9}{'Turnover':>14}{'TimeInMkt':>11}")
     print(header)
     print("-" * len(header))
     for r in rows:
+        btc_final = r.get('btc_final')
+        btc_dd = r.get('btc_max_drawdown')
+        btc_str = f"{btc_final:>9.4f}" if btc_final is not None else f"{'—':>9}"
+        btc_dd_str = f"{btc_dd:>9.2f}%" if btc_dd is not None else f"{'—':>10}"
         print(f"{r['label']:<26}"
+              f"{btc_str}"
+              f"{btc_dd_str}"
               f"{r['total_return']:>+9.2f}%"
               f"{r['sharpe']:>10.2f}"
               f"{r['max_drawdown']:>9.2f}%"
@@ -141,10 +156,12 @@ def _baseline_main():
     )
     bh_stats = {"trades": 1, "turnover": float(INITIAL_CAPITAL), "time_in_market": 1.0}
 
+    btc_prices_series = test_price[:, 0]
+
     rows = [
-        metrics(v1_vals, "FinRL v1 (units-action)", v1_stats),
-        metrics(v2_vals, "FinRL-X (weight-action)", v2_stats),
-        metrics(bh_vals, "Buy & Hold", bh_stats),
+        metrics(v1_vals, "FinRL v1 (units-action)", v1_stats, btc_prices=btc_prices_series),
+        metrics(v2_vals, "FinRL-X (weight-action)", v2_stats, btc_prices=btc_prices_series),
+        metrics(bh_vals, "Buy & Hold BTC", bh_stats, btc_prices=btc_prices_series),
     ]
 
     # Promoted experiments — single-seed snapshot for the baseline table.
@@ -170,7 +187,7 @@ def _baseline_main():
             continue
         # Use the env's daily trail so Sharpe/MaxDD stay daily-resolution.
         vals = np.asarray(env.daily_values, dtype=np.float64)
-        rows.append(metrics(vals, label, stats))
+        rows.append(metrics(vals, label, stats, btc_prices=btc_prices_series))
 
     _print_baseline_table(rows)
 
@@ -219,13 +236,18 @@ def _print_aggregate_row(label, runs):
     if not runs:
         print(f"{label:<26}  (no results)")
         return
-    arrs = {k: np.asarray([r[k] for r in runs], dtype=np.float64) for k in SCALAR_KEYS}
+    arrs = {k: np.asarray([r.get(k, float('nan')) for r in runs], dtype=np.float64)
+            for k in SCALAR_KEYS}
 
     def fmt(k, suffix="", scale=1.0, fmt_str="{:+.2f}"):
-        m, s = arrs[k].mean() * scale, arrs[k].std(ddof=0) * scale
+        m, s = np.nanmean(arrs[k]) * scale, np.nanstd(arrs[k], ddof=0) * scale
+        if np.isnan(m):
+            return f"{'—':>7}"
         return f"{fmt_str.format(m)}±{fmt_str.format(s).lstrip('+')}{suffix}"
 
     print(f"{label:<26}  "
+          f"BTC={fmt('btc_final', fmt_str='{:.4f}')}  "
+          f"BTC-DD={fmt('btc_max_drawdown', suffix='%', fmt_str='{:.2f}')}  "
           f"return={fmt('total_return', suffix='%')}  "
           f"sharpe={fmt('sharpe', fmt_str='{:.2f}')}  "
           f"maxdd={fmt('max_drawdown', suffix='%', fmt_str='{:.2f}')}  "
@@ -283,9 +305,12 @@ def _aggregate_main(exp: str, walkforward: bool = False):
             dtype=np.float64,
         )
 
-    bh_metrics = metrics(bh, "Buy & Hold",
+    bh_metrics = metrics(bh, "Buy & Hold BTC",
                          {"trades": 1, "turnover": float(INITIAL_CAPITAL), "time_in_market": 1.0})
-    print(f"{'Buy & Hold':<26}  "
+    # HODL of BTC by definition stays at 1.0 BTC forever — no need to compute.
+    print(f"{'Buy & Hold BTC':<26}  "
+          f"BTC=1.0000           "
+          f"BTC-DD=0.00%           "
           f"return={bh_metrics['total_return']:+.2f}%  "
           f"sharpe={bh_metrics['sharpe']:.2f}  "
           f"maxdd={bh_metrics['max_drawdown']:.2f}%  "

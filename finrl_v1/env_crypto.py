@@ -42,6 +42,11 @@ class CryptoEnv(gym.Env):
         self.crypto_num = self.price_array.shape[1]
         self.max_step = self.price_array.shape[0] - lookback - 1
 
+        # BTC-numéraire reward: index of BTC's column in price_array.
+        # df_to_arrays sorts tickers alphabetically → BTC is index 0 by
+        # default. Pass an explicit index if the asset order ever changes.
+        self.btc_index = int(config.get("btc_index", 0))
+
         # Per-feature tech scale (fit on train; reused at eval/backtest).
         self.tech_scale = config.get("tech_scale")
         if self.tech_scale is None:
@@ -76,6 +81,7 @@ class CryptoEnv(gym.Env):
         price = self.price_array[self.time]
 
         pre_step_total = float(self.total_asset)
+        pre_btc_eq = float(self.btc_eq)
         pre_stocks = self.stocks.copy()
 
         # Scale actions
@@ -105,6 +111,8 @@ class CryptoEnv(gym.Env):
 
         post_rebalance_value = float(self.cash + (self.stocks * price).sum())
         self.daily_values.append(post_rebalance_value)
+        post_rebalance_btc_eq = post_rebalance_value / float(price[self.btc_index])
+        self.btc_daily_values.append(post_rebalance_btc_eq)
         if float((self.stocks * price).sum()) > 1e-9:
             self._steps_in_market += 1
         self._steps_total += 1
@@ -117,14 +125,20 @@ class CryptoEnv(gym.Env):
             price = self.price_array[self.time]
             held_value = float(self.cash + (self.stocks * price).sum())
             self.daily_values.append(held_value)
+            self.btc_daily_values.append(held_value / float(price[self.btc_index]))
             if float((self.stocks * price).sum()) > 1e-9:
                 self._steps_in_market += 1
             self._steps_total += 1
 
         done = self.time >= self.max_step
         next_total = float(self.cash + (self.stocks * price).sum())
-        reward = (next_total - self.total_asset) * 2**-16
+        next_btc_eq = next_total / float(price[self.btc_index])
+        # BTC-numéraire reward: log-return on the BTC-equivalent stack over the
+        # full macro-step. Holding BTC ⇒ 0 reward (correct baseline). Holding
+        # ETH while ETH > BTC ⇒ positive. Holding cash while BTC drops ⇒ positive.
+        reward = float(np.log(max(next_btc_eq, 1e-12) / max(pre_btc_eq, 1e-12)))
         self.total_asset = next_total
+        self.btc_eq = next_btc_eq
         self.gamma_return = self.gamma_return * self.gamma + reward
         self.cumu_return = self.total_asset / self.initial_cash
         self.time_in_market = self._steps_in_market / max(self._steps_total, 1)
@@ -159,6 +173,12 @@ class CryptoEnv(gym.Env):
         # so Sharpe/MaxDD computed downstream stay in daily resolution even
         # when decision_freq > 1.
         self.daily_values = [float(self.initial_cash)]
+        # BTC-equivalent stack at the start: capital / BTC price at t0. The
+        # trail is normalised at backtest time (analyze_btc / btc_metrics)
+        # rather than here, so reward computation can use absolute BTC.
+        start_btc_price = float(self.price_array[self.time, self.btc_index])
+        self.btc_eq = float(self.initial_cash) / start_btc_price
+        self.btc_daily_values = [self.btc_eq]
 
     def _get_state(self):
         # Normalize relative to capital and fitted tech scale so the policy

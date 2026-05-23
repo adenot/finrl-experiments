@@ -27,6 +27,7 @@ import matplotlib.pyplot as plt
 from stable_baselines3 import PPO
 
 from finrl_v1.env_crypto import CryptoEnv
+from shared.btc_metrics import btc_eq_curve, btc_max_drawdown, btc_cagr, btc_metrics
 from shared.data_utils import load_data, df_to_arrays, split_data, INDICATORS
 from shared.runs import run_dir, save_results
 from shared.walkforward import iter_windows
@@ -259,7 +260,10 @@ def _curve_metrics(values):
 
 def _print_one(res, header, bh_return=None):
     print(header)
-    print(f"  Return:         {res['total_return']:+.2f}%")
+    if "btc_final" in res:
+        print(f"  BTC stack:      {res['btc_final']:.4f}  (1.0 = HODL BTC,  CAGR {res['btc_cagr']:+.2f}%)")
+        print(f"  BTC MaxDD:      {res['btc_max_drawdown']:.2f}%")
+    print(f"  Return (USD):   {res['total_return']:+.2f}%")
     if bh_return is not None:
         print(f"  Buy & hold BTC: {bh_return:+.2f}%")
     print(f"  Sharpe:         {res['sharpe']:.2f}")
@@ -303,13 +307,20 @@ def _run_single(args, exp_id: str) -> dict:
     v1_sigs = v1_signals(test_price, test_tech, tech_scale, model, args.v1_freq)
 
     sim = simulate_consensus(test_price, mom_sigs, v1_sigs, args.v1_freq, mode=args.mode)
-    res = _curve_metrics(sim["values"])
+    values = sim["values"]
+    btc_prices_for_curve = test_price[:, 0][: len(values)]
+    btc_curve = btc_eq_curve(values, btc_prices_for_curve)
+
+    res = _curve_metrics(values)
+    res.update(btc_metrics(values, btc_prices_for_curve))
     res.update({
         "version": VERSION, "exp": exp_id, "seed": 0,
         "trades": sim["trades"], "turnover": sim["turnover"],
         "time_in_market": sim["time_in_market"],
-        "values": sim["values"],
+        "values": values,
         "consensus_track": sim["consensus_track"],
+        "btc_prices": btc_prices_for_curve.tolist(),
+        "btc_values": btc_curve.tolist(),
     })
 
     out_dir = run_dir(VERSION, exp=exp_id, seed=0)
@@ -336,7 +347,9 @@ def _run_single(args, exp_id: str) -> dict:
 def _run_walkforward(args, exp_id: str) -> dict:
     df = load_data()
     chained: list[float] = [INITIAL_CAPITAL]
+    chained_btc: list[float] = [1.0]
     last_capital = float(INITIAL_CAPITAL)
+    last_btc_stack = 1.0
     per_window: list[dict] = []
 
     for w, (tr, te) in enumerate(iter_windows(df)):
@@ -369,6 +382,13 @@ def _run_walkforward(args, exp_id: str) -> dict:
         scaled = curve * scale
         chained.extend(scaled[1:].tolist())
         last_capital = float(scaled[-1])
+
+        window_btc_prices = test_price[:, 0][: len(curve)]
+        window_btc_curve = btc_eq_curve(curve, window_btc_prices)
+        scaled_btc = window_btc_curve * (last_btc_stack / window_btc_curve[0])
+        chained_btc.extend(scaled_btc[1:].tolist())
+        last_btc_stack = float(scaled_btc[-1])
+
         per_window.append({"window": w, "trades": sim["trades"],
                            "turnover": sim["turnover"],
                            "time_in_market": sim["time_in_market"]})
@@ -377,13 +397,19 @@ def _run_walkforward(args, exp_id: str) -> dict:
         raise SystemExit("No walk-forward windows produced — train the v1 wf models first.")
 
     metrics = _curve_metrics(chained)
+    chained_btc_arr = np.asarray(chained_btc, dtype=np.float64)
     agg = {
         "version": VERSION, "exp": exp_id, "seed": 0,
         "walkforward": True, "n_windows": len(per_window),
         "trades": int(sum(r["trades"] for r in per_window)),
         "turnover": float(sum(r["turnover"] for r in per_window)),
         "time_in_market": float(np.mean([r["time_in_market"] for r in per_window])),
-        "values": chained, **metrics,
+        "values": chained,
+        "btc_values": chained_btc,
+        "btc_final": float(chained_btc_arr[-1]),
+        "btc_max_drawdown": btc_max_drawdown(chained_btc_arr),
+        "btc_cagr": btc_cagr(chained_btc_arr),
+        **metrics,
     }
     out_dir = run_dir(VERSION, exp=exp_id)
     out_dir.mkdir(parents=True, exist_ok=True)
