@@ -2182,9 +2182,31 @@ reliability and re-judge promotion.
 
 _status: queued behind E.16._
 
-### E.18 — Expanded indicator set
+### E.18 — Expanded indicator set (on top of the E.17 λ=0.15 winner)
 
-_status: queued (gated on E.16/E.17 showing signal)._
+Gate cleared: E.17 reward shaping moved metrics, so adding features is now
+warranted. Built `data/crypto_btc_eth_sol_ext_processed.csv` (16 features vs 12).
+Four research-backed additions, chosen to fill concrete gaps:
+- **`vol_30`** — per-asset 30d realized volatility. The risk-focused literature
+  (SAC/DSR papers) leans on it; pairs naturally with the drawdown-penalty reward
+  (the policy can *see* risk, not just be penalised after the fact).
+- **`ret_14`** — per-asset 14d momentum (the AlphaSeek/momentum theme; the policy
+  had SMAs but no explicit return feature).
+- **`sol_btc_log`, `sol_btc_mom_30`** — the SOL cross-asset signal. The 3-asset
+  universe previously only carried `eth_btc_*`, so SOL was *blind* cross-asset —
+  a real gap for asset selection.
+
+Engineering: `get_indicators(df)` makes the feature list self-describing from the
+dataset's columns (base CSV → exactly the 12-feature `INDICATORS`, byte-identical;
+ext CSV → 16). Train/backtest/ensemble/oos all derive it from the data, so they
+can't desync. State grows 40→52 dims; verified no shape crash.
+
+Same E.17 recipe otherwise (RecurrentPPO h=16, Discrete(4), monthly, 4yr WF,
+reward_mode=btc_log_dd λ=0.15), **20 seeds**. Judged on honest crowd vote vs
+E.17's 1.545 / 36.6% DD. Pass bar: improve stack or (better) **cut drawdown** —
+the explicit goal — without wrecking reliability.
+
+_status: training 20 seeds; honest-OOS evaluation to follow._
 
 ### E.19 — Ensemble diversity & validation-split selection
 
