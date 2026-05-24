@@ -27,7 +27,7 @@ import pandas as pd
 import yfinance as yf
 from stockstats import wrap
 
-from shared.data_utils import INDICATORS, STOCKSTATS_INDICATORS
+from shared.data_utils import INDICATORS, STOCKSTATS_INDICATORS, EXT_INDICATORS
 
 
 DATA_DIR = Path("data")
@@ -69,6 +69,12 @@ def parse_args():
                         "Default uses the module TICKERS list.")
     p.add_argument("--no-backup", action="store_true",
                    help="Do not back up an existing output CSV before overwriting.")
+    p.add_argument("--ext-features", action="store_true",
+                   help="E.18 — also compute the extended feature set "
+                        "(vol_30, ret_14, sol_btc_log, sol_btc_mom_30). Write to a "
+                        "separate *_ext_processed.csv path so base datasets are "
+                        "untouched. Requires SOL in the universe for the cross-asset "
+                        "SOL/BTC features.")
     return p.parse_args()
 
 
@@ -148,6 +154,11 @@ def main():
         per_tic["dd_from_90_ath"] = (close / roll_max_90) - 1.0  # 0 at ATH, negative below
         sma_50 = close.rolling(window=50, min_periods=1).mean()
         per_tic["regime_50sma"] = np.sign(close - sma_50).astype(float)
+        if args.ext_features:
+            # E.18 per-asset features. log-returns drive realized vol + momentum.
+            log_ret = np.log(close / close.shift(1))
+            per_tic["vol_30"] = log_ret.rolling(window=30, min_periods=5).std()
+            per_tic["ret_14"] = np.log(close / close.shift(14))
         frames.append(per_tic)
         print(f"  {len(per_tic)} bars, dates {per_tic['date'].iloc[0]} → {per_tic['date'].iloc[-1]}")
 
@@ -166,6 +177,20 @@ def main():
     })
     df = df.merge(cross, on="date", how="left")
 
+    if args.ext_features:
+        # E.18 cross-asset SOL/BTC features — the SOL analogue of eth_btc_*,
+        # broadcast onto every ticker row for a date like the ETH ones.
+        if "SOL" not in wide.columns:
+            raise SystemExit("--ext-features needs SOL in the universe for sol_btc_* features")
+        sol_btc_log = np.log(wide["SOL"].astype(float) / wide["BTC"].astype(float))
+        sol_btc_mom_30 = sol_btc_log - sol_btc_log.shift(30)
+        cross_sol = pd.DataFrame({
+            "date": wide.index,
+            "sol_btc_log": sol_btc_log.values,
+            "sol_btc_mom_30": sol_btc_mom_30.values,
+        })
+        df = df.merge(cross_sol, on="date", how="left")
+
     # Drop initial rows where indicators haven't warmed up enough — match the
     # original processed CSV's behavior of starting from a clean indicator state.
     df = df.sort_values(["tic", "date"]).reset_index(drop=True)
@@ -177,7 +202,7 @@ def main():
     # close_60_sma). Forward-fill from the per-ticker mean for those NaNs so
     # downstream code doesn't need null handling; the env's first lookback bar
     # is well past the warmup so this only affects pre-2021-03 data anyway.
-    ind_cols = [c for c in df.columns if c in INDICATORS]
+    ind_cols = [c for c in df.columns if c in EXT_INDICATORS]
     for c in ind_cols:
         df[c] = df.groupby("tic")[c].transform(lambda s: s.bfill().ffill())
 

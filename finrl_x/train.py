@@ -10,7 +10,7 @@ from sb3_contrib import RecurrentPPO
 
 from finrl_x.env_weight import WeightCryptoEnv
 from shared.data_utils import (
-    load_data, df_to_arrays, split_data, btc_column_index, INDICATORS,
+    load_data, df_to_arrays, split_data, btc_column_index, get_indicators,
 )
 from shared.runs import run_dir
 from shared.walkforward import iter_windows
@@ -122,8 +122,9 @@ def _train_one_window(train_df: pd.DataFrame, test_df: pd.DataFrame,
                       reward_mode: str = "btc_log",
                       dsr_eta: float = 0.04,
                       dd_penalty_lambda: float = 0.0) -> None:
-    train_price, train_tech = df_to_arrays(train_df, INDICATORS)
-    test_price, test_tech = df_to_arrays(test_df, INDICATORS)
+    inds = get_indicators(train_df)
+    train_price, train_tech = df_to_arrays(train_df, inds)
+    test_price, test_tech = df_to_arrays(test_df, inds)
 
     train_env = WeightCryptoEnv(
         config={"price_array": train_price, "tech_array": train_tech,

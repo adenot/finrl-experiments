@@ -13,7 +13,7 @@ from finrl_x.env_weight import WeightCryptoEnv
 from finrl_x.train import model_filename
 from shared.btc_metrics import btc_eq_curve, btc_max_drawdown, btc_cagr, btc_metrics, btc_prices_from_price_array
 from shared.data_utils import (
-    load_data, df_to_arrays, split_data, btc_column_index, INDICATORS,
+    load_data, df_to_arrays, split_data, btc_column_index, get_indicators,
 )
 from shared.runs import run_dir, save_results
 from shared.walkforward import iter_windows
@@ -75,8 +75,9 @@ def _backtest_one_window(train_df: pd.DataFrame, test_df: pd.DataFrame,
                          discrete: bool = False,
                          recurrent: bool = False,
                          btc_index: int = 0) -> dict:
-    _, train_tech = df_to_arrays(train_df, INDICATORS)
-    test_price, test_tech = df_to_arrays(test_df, INDICATORS)
+    inds = get_indicators(train_df)
+    _, train_tech = df_to_arrays(train_df, inds)
+    test_price, test_tech = df_to_arrays(test_df, inds)
     train_tech_max = np.max(np.abs(train_tech), axis=0)
     tech_scale = np.where(train_tech_max > 1e-6, train_tech_max, 1.0)
 
@@ -198,7 +199,7 @@ def _backtest_single(seed: int, exp: str | None, decision_freq: int = 1,
     df = load_data()
     btc_index = btc_column_index(df)
     train_df, test_df = split_data(df)
-    test_price, _ = df_to_arrays(test_df, INDICATORS)
+    test_price, _ = df_to_arrays(test_df, get_indicators(test_df))
     bh_return = (test_price[-1, btc_index] / test_price[0, btc_index] - 1) * 100
 
     out_dir = run_dir(VERSION, exp=exp, seed=seed if exp else None)

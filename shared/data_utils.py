@@ -25,6 +25,31 @@ PHASE_B_INDICATORS = [
 # because tech_scale and policy networks slot features by index.
 INDICATORS = STOCKSTATS_INDICATORS + PHASE_B_INDICATORS
 
+# Phase E.18 (added 2026-05-24) — research-backed extra features, computed in
+# build_dataset.py under --ext-features. Only present in the *extended* dataset
+# (crypto_btc_eth_sol_ext_processed.csv); the base CSVs never carry these
+# columns, so get_indicators() below falls back to the base INDICATORS for them.
+#   vol_30          — per-asset 30d realized volatility (std of daily log-returns)
+#   ret_14          — per-asset 14-day log-return (momentum)
+#   sol_btc_log     — cross-asset log(SOL/BTC) (the SOL analogue of eth_btc_log,
+#                     which the 3-asset universe was previously missing)
+#   sol_btc_mom_30  — cross-asset 30-day momentum of sol_btc_log
+EXT_EXTRA_INDICATORS = ["vol_30", "ret_14", "sol_btc_log", "sol_btc_mom_30"]
+EXT_INDICATORS = INDICATORS + EXT_EXTRA_INDICATORS
+
+
+def get_indicators(df: pd.DataFrame) -> list[str]:
+    """Self-describing indicator list: the fixed-order subset of the superset
+    that is actually present as columns in ``df``.
+
+    For a base dataset (no E.18 columns) this returns exactly ``INDICATORS`` in
+    the original order — byte-identical behavior to passing ``INDICATORS`` —
+    so previously-trained models keep their feature layout. For the extended
+    dataset it returns ``EXT_INDICATORS``. Train and backtest therefore stay in
+    sync automatically from the dataset alone, with no extra flag to thread."""
+    cols = set(df.columns)
+    return [c for c in EXT_INDICATORS if c in cols]
+
 TRAIN_END = "2025-02-11"
 TEST_START = "2025-02-12"
 

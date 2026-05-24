@@ -38,7 +38,7 @@ from shared.btc_metrics import (
     btc_cagr,
     btc_prices_from_price_array,
 )
-from shared.data_utils import load_data, df_to_arrays, btc_column_index, INDICATORS
+from shared.data_utils import load_data, df_to_arrays, btc_column_index, get_indicators
 from shared.walkforward import iter_windows
 
 
@@ -112,8 +112,9 @@ def ensemble_walkforward_oos(seed_pool: list[int], exp: str, top_k: int = 3,
 
     for w, (tr, te) in enumerate(iter_windows(df, train_years=train_years)):
         sel = _select_for_window(w, seed_pool, top_k, per_window_btc)
-        _, train_tech = df_to_arrays(tr, INDICATORS)
-        test_price, test_tech = df_to_arrays(te, INDICATORS)
+        inds = get_indicators(tr)
+        _, train_tech = df_to_arrays(tr, inds)
+        test_price, test_tech = df_to_arrays(te, inds)
         tmax = np.max(np.abs(train_tech), axis=0)
         tscale = np.where(tmax > 1e-6, tmax, 1.0)
 
