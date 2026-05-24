@@ -2374,7 +2374,23 @@ is whether better diversifiers + the E.17 reward + crowd vote overcome that.
 Caveat going in: crypto correlations spike in crashes, so this is unlikely to move
 the 36.6% DD wall — the upside is return, not risk.
 
-_status: training 20 seeds._
+**Verdict: NOT promoted — clear loss, confirms E.15.** Honest crowd vote (20 seeds):
+
+| | crowd BTC | CAGR | DD | beat-HODL |
+|---|---|---|---|---|
+| E.17 (3-asset) | **1.545** | +23.1% | 36.6% | **85%** |
+| E.22 (5-asset +XRP/DOGE) | 0.975 | −1.2% | 50.7% | 25% |
+
+Widening to Discrete(6) wrecked learning — only 5/20 seeds beat HODL, honest crowd
+*below* HODL (0.975), drawdown worse (50.7%). The idiosyncratic-driver hypothesis
+failed: in BTC terms XRP/DOGE are mostly decay/noise, and the action-space-widening
+penalty dominated any diversification benefit. **Two independent confirmations now
+(E.15 BNB, E.22 XRP/DOGE): the Discrete asset-selection architecture does not scale
+past 3 assets.** **DO NOT RETRY** adding crypto assets under Discrete(N+1). If a
+larger universe is ever wanted, it needs a different action parameterisation
+(continuous weights / per-asset independent heads), not the one-hot Discrete space.
+
+_status: dead-end, recorded._
 
 ## Phase 1 — Reward shaping (USD-numéraire, legacy)
 
