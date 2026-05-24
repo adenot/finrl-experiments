@@ -2345,6 +2345,37 @@ richer signal (e.g. a bigger recurrent core that can actually use extra features
 
 ---
 
+## Phase E.21–E.22 — structural levers (user-directed: "improve the bottom line")
+
+After the E.16–E.20 sprint, the user asked to pursue the two *structural* levers
+the synthesis flagged: (2) a longer OOS chain, and (1) a larger/different asset
+universe. Both run the promoted E.17 recipe (h=16, Discrete(N+1), monthly, 4yr WF,
+reward btc_log_dd λ=0.15) unchanged except the one variable under test, 20 seeds,
+honest crowd-vote evaluation vs E.17's **1.545 / +23.1% / 36.6% DD**.
+
+### E.21 — longer OOS chain (3-year training)
+
+Drop train window 4yr→3yr so more walk-forward folds fit, extending the OOS chain
+back to ~2023 (≈3.1yr, vs the 2.1yr headline chain). Same BTC/ETH/SOL universe.
+Tests whether the drawdown-penalty win is regime-robust or a 2024–2026 artifact —
+the E.14 3yr-chain test in the validation-hardening section was *below* HODL, so
+this is the key robustness check for the promoted policy.
+
+_status: training 20 seeds._
+
+### E.22 — expanded 5-asset universe (BTC/ETH/SOL/XRP/DOGE)
+
+Add XRP + DOGE. Rationale over E.15's failed BNB add: XRP (regulatory-driven) and
+DOGE (retail/meme) have *idiosyncratic* return drivers that decorrelate from
+BTC-beta more than BNB did — the kind of diversification that can add rotation
+alpha. Both have long history (≥2020-04) so the chain isn't shortened. Action
+space widens to Discrete(6); E.15 showed widening can hurt learning, so the test
+is whether better diversifiers + the E.17 reward + crowd vote overcome that.
+Caveat going in: crypto correlations spike in crashes, so this is unlikely to move
+the 36.6% DD wall — the upside is return, not risk.
+
+_status: training 20 seeds._
+
 ## Phase 1 — Reward shaping (USD-numéraire, legacy)
 
 > **Status: superseded by Phase A.1 for the *primary* reward, but 1.2/1.3/1.4 reward-shaping ideas still apply once the numéraire is BTC.** Translate the formulas below to BTC-denominated `log_return` before re-running. Phase A.3 is the BTC-translated version of 1.2.
