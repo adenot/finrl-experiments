@@ -42,6 +42,7 @@ class WeightCryptoEnv(gym.Env):
         reward_mode: str = "btc_log",
         dsr_eta: float = 0.04,
         dd_penalty_lambda: float = 0.0,
+        dd_threshold: float = 0.0,
     ):
         super().__init__()
         self.lookback = lookback
@@ -75,6 +76,10 @@ class WeightCryptoEnv(gym.Env):
         self.reward_mode = reward_mode
         self.dsr_eta = float(dsr_eta)
         self.dd_penalty_lambda = float(dd_penalty_lambda)
+        # E.19 — only penalise drawdown *beyond* this threshold, so shallow
+        # drawdowns (normal volatility) are free and the penalty concentrates on
+        # the deep legs that drive max-drawdown. 0.0 = penalise all DD (E.17).
+        self.dd_threshold = float(dd_threshold)
 
         self.price_array = config["price_array"]
         self.tech_array = config["tech_array"]
@@ -223,7 +228,8 @@ class WeightCryptoEnv(gym.Env):
         elif self.reward_mode == "btc_log_dd":
             self._btc_eq_peak = max(self._btc_eq_peak, new_btc_eq)
             drawdown = 1.0 - new_btc_eq / max(self._btc_eq_peak, 1e-12)
-            reward = log_ret - self.dd_penalty_lambda * float(drawdown)
+            excess_dd = max(0.0, float(drawdown) - self.dd_threshold)
+            reward = log_ret - self.dd_penalty_lambda * excess_dd
         else:  # "btc_log"
             reward = log_ret
         if self.trade_penalty_lambda > 0.0 and pre_step_equity > 0:

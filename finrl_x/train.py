@@ -66,6 +66,9 @@ def parse_args():
                    help="E.16 — DSR EMA learning rate (≈1/episode-length). Default 0.04.")
     p.add_argument("--dd-penalty-lambda", type=float, default=0.0,
                    help="E.17 — drawdown penalty weight for reward-mode btc_log_dd.")
+    p.add_argument("--dd-threshold", type=float, default=0.0,
+                   help="E.19 — only penalise drawdown beyond this fraction (e.g. 0.15). "
+                        "0 = penalise all DD (E.17 behavior).")
     return p.parse_args()
 
 
@@ -121,7 +124,8 @@ def _train_one_window(train_df: pd.DataFrame, test_df: pd.DataFrame,
                       btc_index: int = 0,
                       reward_mode: str = "btc_log",
                       dsr_eta: float = 0.04,
-                      dd_penalty_lambda: float = 0.0) -> None:
+                      dd_penalty_lambda: float = 0.0,
+                      dd_threshold: float = 0.0) -> None:
     inds = get_indicators(train_df)
     train_price, train_tech = df_to_arrays(train_df, inds)
     test_price, test_tech = df_to_arrays(test_df, inds)
@@ -137,6 +141,7 @@ def _train_one_window(train_df: pd.DataFrame, test_df: pd.DataFrame,
         reward_mode=reward_mode,
         dsr_eta=dsr_eta,
         dd_penalty_lambda=dd_penalty_lambda,
+        dd_threshold=dd_threshold,
     )
     train_env.reset(seed=seed)
 
@@ -155,6 +160,7 @@ def _train_one_window(train_df: pd.DataFrame, test_df: pd.DataFrame,
         reward_mode=reward_mode,
         dsr_eta=dsr_eta,
         dd_penalty_lambda=dd_penalty_lambda,
+        dd_threshold=dd_threshold,
     )
     eval_env.reset(seed=seed)
 
@@ -198,7 +204,8 @@ def train(seed: int = 0, exp: str | None = None,
           lstm_hidden: int = 16,
           reward_mode: str = "btc_log",
           dsr_eta: float = 0.04,
-          dd_penalty_lambda: float = 0.0) -> None:
+          dd_penalty_lambda: float = 0.0,
+          dd_threshold: float = 0.0) -> None:
     if discrete and algo != "ppo":
         raise SystemExit("--discrete requires --algo ppo (SAC does not support discrete actions)")
     df = load_data(data_path) if data_path else load_data()
@@ -220,7 +227,8 @@ def train(seed: int = 0, exp: str | None = None,
                               btc_index=btc_index,
                               reward_mode=reward_mode,
                               dsr_eta=dsr_eta,
-                              dd_penalty_lambda=dd_penalty_lambda)
+                              dd_penalty_lambda=dd_penalty_lambda,
+                              dd_threshold=dd_threshold)
         return
 
     train_df, test_df = split_data(df)
@@ -236,7 +244,8 @@ def train(seed: int = 0, exp: str | None = None,
                       btc_index=btc_index,
                       reward_mode=reward_mode,
                       dsr_eta=dsr_eta,
-                      dd_penalty_lambda=dd_penalty_lambda)
+                      dd_penalty_lambda=dd_penalty_lambda,
+                      dd_threshold=dd_threshold)
 
 
 def main():
@@ -256,7 +265,8 @@ def main():
           lstm_hidden=args.lstm_hidden,
           reward_mode=args.reward_mode,
           dsr_eta=args.dsr_eta,
-          dd_penalty_lambda=args.dd_penalty_lambda)
+          dd_penalty_lambda=args.dd_penalty_lambda,
+          dd_threshold=args.dd_threshold)
 
 
 if __name__ == "__main__":

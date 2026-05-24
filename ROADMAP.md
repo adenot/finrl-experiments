@@ -2206,11 +2206,55 @@ reward_mode=btc_log_dd λ=0.15), **20 seeds**. Judged on honest crowd vote vs
 E.17's 1.545 / 36.6% DD. Pass bar: improve stack or (better) **cut drawdown** —
 the explicit goal — without wrecking reliability.
 
-_status: training 20 seeds; honest-OOS evaluation to follow._
+**Verdict: NOT promoted — more features hurt.** Honest crowd vote (20 seeds):
 
-### E.19 — Ensemble diversity & validation-split selection
+| | honest crowd BTC | CAGR | DD | Calmar | beat-HODL |
+|---|---|---|---|---|---|
+| E.17 base (12 feat) | **1.545** | +23.1% | 36.6% | **0.63** | **85%** |
+| E.18 ext (16 feat) | 1.283 | +12.6% | 36.6% | 0.35 | 70% |
 
-_status: queued._
+Adding vol_30 / ret_14 / SOL cross-asset diluted the signal — honest crowd
+1.545→1.283, reliability 85%→70%, drawdown unchanged. Textbook confirmation of
+the CLAUDE.md rule "don't add features before the agent uses what it has": the
+12-feature policy wasn't feature-starved, so 4 more dims were noise to fit, not
+signal to exploit. **DO NOT RETRY** blanket feature additions on this
+architecture; if features are revisited, do it one at a time with an ablation,
+or pair with a larger LSTM so the capacity exists to use them.
+
+**Structural finding (the important takeaway):** the **36.6% drawdown floor is
+invariant** across E.17, E.18, and every λ except 0.5 — it comes from a single
+walk-forward window where *all* seeds are caught long into a BTC-relative
+drawdown. Features don't touch it; only a reward that explicitly forces cash in
+deep drawdown (λ=0.5 reached 27% but killed returns) moves it. → E.19 targets
+exactly this.
+
+_status: dead-end, recorded._
+
+### E.19 — Break the 36.6% drawdown wall (threshold drawdown penalty)
+
+Re-scoped from "ensemble diversity" (the honest crowd vote already solved
+selection bias — `select_ensemble_oos.py`) to the actual remaining obstacle: the
+**structural 36.6% drawdown floor** that blocks tenable leverage toward 200%.
+
+E.17's penalty taxes *all* drawdown linearly, so pushing λ up to cut deep DD also
+taxes normal volatility and kills returns (λ=0.5 → 27% DD but returns die). Fix:
+a **threshold penalty** — `reward = btc_log − λ·max(0, DD − threshold)` — leaves
+shallow DD free and concentrates the whole penalty budget on the deep legs that
+set max-drawdown. This lets λ be large without taxing normal operation.
+(`dd_threshold` added to env + train CLI; threshold=0 reproduces E.17 exactly.)
+
+Two configs, 10 seeds each, judged on honest crowd vote (target: DD < 36.6% while
+keeping crowd BTC > ~1.3):
+- **E.19a**: λ=0.5, threshold=0.15 (penalise DD beyond 15%)
+- **E.19b**: λ=1.0, threshold=0.20 (hard penalise DD beyond 20%)
+
+Overfitting guard: the penalty shapes *training* behaviour ("avoid deep DD"),
+evaluated honestly OOS — not fitted to the test window. If neither breaks the
+floor without gutting return, the conclusion is that 36.6% is the irreducible
+BTC-relative drawdown of this universe on this chain, and 200% needs either more
+assets/longer data or accepting the leverage risk.
+
+_status: training E.19a + E.19b (parallel)._
 
 ---
 
