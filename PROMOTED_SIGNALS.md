@@ -80,7 +80,29 @@ for SEED in 0 1 2 3 4 5 6 7 8 9; do
 done
 ```
 
-#### 4. Ensemble the top-3 seeds (current winner: 16, 7, 0)
+#### 4. Rank seeds and pick the best ensemble
+
+`select_ensemble.py` reads all `walkforward_seed_*.json` files in the exp dir,
+ranks them by BTC final, warns about seeds that converged to the same policy
+(tied BTC final → only one buys you ensemble diversity), and optionally
+backtests every 3-combination from the top-K to find the empirical winner.
+
+```bash
+# Rank (cheap — reads saved JSONs only)
+python -m select_ensemble --exp 3.14-recurrent-3asset-wf --top-k 5
+
+# Auto-test every 3-combo from top-5 (runs ensemble C(5,3)=10 times)
+python -m select_ensemble --exp 3.14-recurrent-3asset-wf \
+    --top-k 5 --test-ensembles \
+    --data-path data/crypto_btc_eth_sol_processed.csv \
+    --recurrent --decision-freq 30 --train-years 4
+```
+
+The rank output marks top-K with ★ and includes the default ensemble command.
+
+#### 5. Run the chosen ensemble
+
+The overnight-discovered winner uses seeds 16, 7, 0:
 
 ```bash
 python -m ensemble_backtest \
@@ -98,20 +120,32 @@ This will print:
 ```
 Ensemble BTC final: 1.821  CAGR +33.16%
 Trades total:       7  (3.3/yr)
-TIM:                ...
-BTC max drawdown:   35.5%
+TIM:                19.9%
+BTC max drawdown:   35.55%
 ```
 
-### Choosing seeds for the ensemble
+### Choosing seeds for the ensemble (rules of thumb)
 
 The 3-seed majority-vote ensemble is sensitive to which seeds are included.
 Empirically (E.14):
 - The best seed alone (seed 7 or 16) gives ~1.80 BTC (+32% CAGR).
-- The best 3-seed ensemble (16, 7, 0) gives **1.821 BTC (+33% CAGR)** — marginally better than the best individual.
-- Adding more seeds (4, 5+) dilutes the ensemble back down to ~1.4 BTC (the lower seeds drag majority votes toward worse decisions).
-- Probability averaging (`--method probs`) regresses the ensemble; majority vote (default) is preferred.
+- The best 3-seed ensemble (16, 7, 0) gives **1.821 BTC (+33% CAGR)** —
+  marginally better than the best individual, and substantially lower
+  drawdown by spreading regime risk.
+- **Ensemble quality is NOT strictly monotonic in seed rank.** The overnight
+  winner ensemble includes seed 0 (individual rank 13 in the 20-seed pool)
+  because it brings a *different* per-regime decision pattern that
+  complements seeds 16 and 7. Higher-ranked seeds 3/4/9 produced identical
+  policies (tied at 1.554 BTC) — adding them buys no diversity.
+- Adding more seeds (4, 5+) dilutes the ensemble back down to ~1.4 BTC
+  (lower-rank seeds drag majority votes toward worse decisions).
+- Probability averaging (`--method probs`) regresses the ensemble; majority
+  vote (default) is preferred.
 
-When retraining: rank all seeds by their walk-forward BTC stack, then select the top 3 with **distinct** action patterns (don't pick 3 seeds that all converged to the same policy — check for tied BTC finals). See ROADMAP § E.14 for the per-seed table.
+**On a fresh retraining**, the specific seed *integers* in the winning
+ensemble will differ from 16, 7, 0 (PyTorch random init isn't deterministic
+across machines / library versions). Use `select_ensemble.py --top-k 10
+--test-ensembles` to find the new best.
 
 ### Files of record
 
