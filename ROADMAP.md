@@ -2361,7 +2361,30 @@ Tests whether the drawdown-penalty win is regime-robust or a 2024–2026 artifac
 the E.14 3yr-chain test in the validation-hardening section was *below* HODL, so
 this is the key robustness check for the promoted policy.
 
-_status: training 20 seeds._
+**Verdict: the E.17 win is NOT regime-robust — it's a 2024–2026 phenomenon.**
+Honest crowd vote over the longer chain (20 seeds):
+
+| chain | crowd BTC | CAGR | DD | beat-HODL |
+|---|---|---|---|---|
+| E.17, 4yr train, 2.1yr OOS (2024–26) | **1.545** | +23.1% | 36.6% | 85% |
+| **E.21, 3yr train, 3.1yr OOS (2023–26)** | **0.857** | −4.9% | 59.7% | 25% |
+| E.14, 3yr train, 3.1yr OOS (prior result) | 0.879 | — | — | — |
+
+Over 2023–2026 the drawdown-penalty policy falls **below HODL** (0.857), and is
+**barely distinguishable from E.14** on the same chain (0.887 mean vs E.14's
+0.879) — the penalty's whole advantage evaporates once 2023 is in the test set.
+The per-window trace pins the cause: **window 4, btc_mult 0.646** — a ~35%
+BTC-relative drawdown that *every* seed rides down, in an earlier-regime window the
+favorable 2.1yr chain never contained. (The 3yr-train confound — less data per
+fold — is real, but the apples-to-apples E.14-vs-E.17 comparison at the *same*
+3yr train shows the penalty barely helps over the long chain.)
+
+**Honest consequence:** E.17's +23% is real *on 2024–2026* but is **not validated
+as a multi-year-robust engine**. Do not represent it as one. The signal is
+regime-fragile; extending the OOS chain didn't improve the bottom line — it
+revealed the headline was regime-flattered.
+
+_status: dead-end for robustness; caveat propagated to PROMOTED_SIGNALS._
 
 ### E.22 — expanded 5-asset universe (BTC/ETH/SOL/XRP/DOGE)
 
@@ -2391,6 +2414,32 @@ larger universe is ever wanted, it needs a different action parameterisation
 (continuous weights / per-asset independent heads), not the one-hot Discrete space.
 
 _status: dead-end, recorded._
+
+### E.21–E.22 synthesis — structural levers don't improve the bottom line
+
+| lever | result | verdict |
+|---|---|---|
+| E.21 longer OOS (2023–26) | honest crowd **0.857** (below HODL) | ✗ E.17 is regime-specific |
+| E.22 5-asset (+XRP/DOGE) | honest crowd **0.975** (below HODL) | ✗ Discrete caps at 3 assets |
+
+Neither structural lever helped:
+- **More assets (E.22)** repeats the E.15 failure — the one-hot Discrete(N+1)
+  action space doesn't scale; learning collapses with 5 assets. A larger universe
+  would need a *different action parameterisation* (continuous simplex weights or
+  independent per-asset heads), a substantial re-architecture, not a config change.
+- **Longer chain (E.21)** didn't lift returns — it *exposed* that E.17's edge is a
+  2024–2026 regime artifact. Valuable (it corrects an over-optimistic read) but the
+  opposite of "improve the bottom line": the honest multi-year expectation is
+  **≈ HODL or slightly below**, not +23%.
+
+**Net after E.16–E.22:** durable honest takeaways — (a) the drawdown-penalty reward
+(E.17) is the best policy *on 2024–2026* and a genuine improvement there; (b) it is
+**not** multi-year robust; (c) more assets and bigger models don't help under this
+architecture; (d) 200%+low-risk is not attainable on BTC/ETH/SOL with these methods.
+**Real next steps require leaving the current design envelope:** a continuous-weight
+action space (to use a bigger, genuinely diversified universe), materially more
+history, or instruments with real cross-asset decorrelation. Within the current
+envelope, the frontier is mapped to its edges.
 
 ## Phase 1 — Reward shaping (USD-numéraire, legacy)
 

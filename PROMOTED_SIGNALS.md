@@ -13,7 +13,10 @@ recent walk-forward chain.
 
 **The project's best policy, and the first validated *honestly* (no test-set
 peeking). Same architecture as E.14 but with a drawdown-penalty reward; beats
-HODL out-of-sample on stack AND drawdown AND seed reliability.**
+HODL out-of-sample on stack AND drawdown AND seed reliability — on the
+2024–2026 chain. NOTE (caveat 1 below): it is regime-specific, not multi-year
+robust — over a 2023–2026 chain it falls below HODL. Ship as a 2024–2026-style
+signal with ongoing re-validation, not as an all-weather engine.**
 
 ### Headline metrics — honest walk-forward crowd vote (no seed/k selection)
 
@@ -58,13 +61,22 @@ python -m select_ensemble_oos --exp 3.17b-ddpen015-3asset-wf \
 
 `--top-k 20` on a 20-seed pool = plain majority vote of all seeds (no selection).
 
-### Caveat carried forward
+### Caveats carried forward
 
-The honest unleveraged edge is ~+23% CAGR with a 36.6% drawdown — real and
-repeatable, but **200% still requires leverage**, and 36.6% DD makes even 3×
-deep (~110% drawn down). The next gains must come from *cutting drawdown further*
-(E.18 features / regime overlay), not from leverage on top of 36.6%. See ROADMAP
-§ E.17 and the "low-risk reality" note there.
+1. **Regime-specific — NOT validated multi-year (important).** The 1.545 / +23%
+   headline is measured on the **2.1-year chain (2024–2026)**. When the OOS chain
+   is extended back to 2023 (E.21, 3yr-train, 3.1yr chain), the *same* policy
+   falls **below HODL (0.857 BTC, −4.9%, 59.7% DD)** and is barely better than the
+   E.14 baseline on that chain. A single earlier-regime window (~−35% BTC-relative)
+   catches every seed. **Treat E.17 as a strong 2024–2026 signal, not a proven
+   all-weather engine.** Re-validate as forward data accrues.
+2. **200% needs leverage, and leverage isn't low-risk here.** The honest edge is
+   ~+23% CAGR @ 36.6% DD (on the favorable chain); 3× leverage → ~110% drawdown.
+   The 36.6% DD is a structural floor (E.19 proved it can't drop without killing
+   return). 200%+low-risk is not attainable on BTC/ETH/SOL with these methods.
+3. **Architecture caps at 3 assets.** Adding crypto assets under Discrete(N+1)
+   hurts (E.15 BNB, E.22 XRP/DOGE both fell below HODL) — the action-space
+   widening dominates any diversification benefit.
 
 ---
 
