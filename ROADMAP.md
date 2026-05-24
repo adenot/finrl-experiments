@@ -1823,13 +1823,35 @@ on the test set itself — the exact "lookbacked-in winner" CLAUDE.md warns
 against) and carries a **51.9% MaxDD** a human couldn't comfortably hold. Do
 not treat it as robust.
 
+**(c) No-cherry-pick crowd vote — the honest deployable number.** The +33%
+ensemble (16, 7, 0) is chosen *using the test set*. The lookback-free baseline
+is the majority vote of the **entire** seed pool (no selection at all). Both the
+all-40 and the seeds-0-19 votes converge to the **identical consensus policy**:
+
+| Ensemble (4yr, 2.1yr OOS) | BTC final | CAGR | trades/yr | maxDD | Selection bias |
+|---------------------------|----------:|-----:|----------:|------:|----------------|
+| Cherry-picked (16, 7, 0)  |    1.821  | +33.16% | 3.3   | 35.5% | high (test-set peek) |
+| **Crowd vote, all 40**    |  **1.209**| **+9.47%** | **1.0** | 50.7% | **none** |
+| Crowd vote, seeds 0-19    |    1.209  | +9.47% | 1.0   | 50.7% | none |
+
+`exp_3.14-ensemble-all40/`. The honest, deployable-today expectation is
+**~+9.5% CAGR / 1.2 BTC with one decisive flip per year** — positive (beats
+HODL by 21%) but with a stomach-churning 50.7% BTC drawdown. The crowd
+converges to one robust consensus regardless of pool size — adding seeds neither
+helps nor hurts past ~20.
+
 **Net reliability verdict.** E.14 is a real, repeatable *positive-expectancy*
-signal (82% beat HODL on the validated window, dependable ~+20% basin) but it is
-**not a consistent +200% engine** and **not regime-robust** over 3+ years. The
-+200% target remains a leveraged-execution choice on a signal whose unleveraged
-base is ~+20-33% depending on seed luck and regime. Before any production claim:
-fix the seed-selection methodology (select on a validation split, not the test
-set) and lengthen the OOS chain as more forward data accrues.
+signal (82% beat HODL on the validated window; no-lookback crowd vote ~+9.5%
+CAGR) but it is **not a consistent +200% engine** and **not regime-robust** over
+3+ years. The honest unleveraged base is **~+9.5% (no selection) to +33% (lucky
+seed + test-set selection)**; +200% is a leveraged-execution choice on top. The
+"least leverage / most reliable" corner of the goal is in direct tension: the
+reliable crowd-vote base (+9.5%) needs ~12× leverage to reach +200% (untenable
+DD), while the +33% tail needs ~3.9× but isn't repeatable. Before any
+production claim: (1) fix seed selection to use a validation split, not the test
+set; (2) lengthen the OOS chain as forward data accrues; (3) shrink the ~50%
+crowd-vote drawdown (vol-targeting or a cash-regime overlay) before adding any
+leverage.
 
 ### E.14 + leverage analysis (2026-05-24) — **+200% goal reachable**
 
