@@ -2441,6 +2441,62 @@ action space (to use a bigger, genuinely diversified universe), materially more
 history, or instruments with real cross-asset decorrelation. Within the current
 envelope, the frontier is mapped to its edges.
 
+### E.23 — continuous-weight action on the 5-asset universe
+
+The synthesis named a continuous action space as the one untested lever for using
+a larger universe (Discrete(N+1) doesn't scale). Tested it: continuous softmax
+weights (no `--discrete`) on BTC/ETH/SOL/XRP/DOGE, E.17 reward, monthly, 20 seeds.
+Extended `select_ensemble_oos.py` to average weight-vectors for continuous
+ensembles (discrete path verified unchanged — E.17 still 1.545).
+
+| honest crowd vote (20 seeds) | BTC | CAGR | DD | beat-HODL | trd/yr |
+|---|---|---|---|---|---|
+| E.17 3-asset **discrete** | **1.545** | +23.1% | 36.6% | **85%** | 1.9 |
+| E.22 5-asset **discrete** | 0.975 | −1.2% | 50.7% | 25% | 2.4 |
+| E.23 5-asset **continuous** | 1.012 | +0.6% | 36.8% | 50% | 13.3 |
+
+**Verdict: NOT promoted, but scientifically clean.** Two findings:
+1. **The Discrete action space *was* part of E.22's collapse** — continuous weights
+   recover the 5-asset from below-HODL (0.975) to ≈HODL (1.012) and restore the
+   36.6% DD floor. So Discrete(N+1) genuinely doesn't scale, as suspected.
+2. **But the larger universe adds no value even with the action space fixed** —
+   continuous only reaches break-even, nowhere near the 3-asset 1.545, and trades
+   **7× more** (13.3/yr vs 1.9). XRP/DOGE are net decay/noise in BTC terms, so the
+   best the policy can do is mostly ignore them — at high turnover.
+
+**The diversification hypothesis is dead under *both* action parameterizations.**
+Combined with E.15/E.22, adding crypto assets does not improve the BTC bottom line;
+the 3-asset discrete E.17 is the design sweet spot. **DO NOT RETRY** universe
+expansion (Discrete *or* continuous) without instruments that are genuinely
+BTC-accretive and decorrelated — which liquid alts are not.
+
+_status: dead-end, recorded. Closes the "larger universe" lever definitively._
+
+### Final accounting — what "improve the bottom line" yielded (E.16–E.23)
+
+Eight experiments across reward shaping, features, capacity, longer OOS, and two
+universe-expansion parameterizations. **One durable win (E.17), two important
+honesty corrections, six dead-ends — and the frontier is now fully mapped:**
+
+- **Best honest signal:** E.17 (drawdown-penalty reward, λ=0.15, 3-asset discrete)
+  — **1.545 BTC / +23.1% / 36.6% DD / 85% beat-HODL** on 2024–2026, vs HODL 1.0 and
+  the old E.14 champion's honest ≈break-even.
+- **Honesty correction 1:** test-set ensemble selection inflated E.14's +33% to a
+  mirage; the `select_ensemble_oos` crowd vote is the trustworthy number.
+- **Honesty correction 2 (E.21):** E.17's edge is **regime-specific** — over a
+  2023–2026 chain it's ≈HODL/below. Not a multi-year engine.
+- **Dead-ends:** DSR reward (E.16), more features (E.18), threshold DD penalty
+  (E.19), bigger LSTM (E.20), +assets discrete (E.22) and continuous (E.23).
+
+**The honest answer to "200% low-risk":** not attainable on liquid crypto with this
+design. The unleveraged edge is ~+23% (regime-favorable) to ≈0% (regime-fair) at a
+36.6% structural DD floor; 200% needs leverage that the drawdown makes high-risk.
+Every within-envelope lever has been tried. Genuinely new bottom-line gains now
+require a different problem setup — instruments with real decorrelation (not
+liquid alts), much longer history, or a fundamentally different signal source
+(e.g. on-chain / sentiment / cross-market features) — i.e. a new research program,
+not another knob on this one.
+
 ## Phase 1 — Reward shaping (USD-numéraire, legacy)
 
 > **Status: superseded by Phase A.1 for the *primary* reward, but 1.2/1.3/1.4 reward-shaping ideas still apply once the numéraire is BTC.** Translate the formulas below to BTC-denominated `log_return` before re-running. Phase A.3 is the BTC-translated version of 1.2.
