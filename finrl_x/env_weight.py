@@ -39,6 +39,9 @@ class WeightCryptoEnv(gym.Env):
         decision_freq: int = 1,
         trade_penalty_lambda: float = 0.0,
         discrete: bool = False,
+        reward_mode: str = "btc_log",
+        dsr_eta: float = 0.04,
+        dd_penalty_lambda: float = 0.0,
     ):
         super().__init__()
         self.lookback = lookback
@@ -59,6 +62,19 @@ class WeightCryptoEnv(gym.Env):
         # Discrete(3): 0=all-BTC, 1=all-non-BTC (ETH for 2-asset), 2=all-cash.
         # Mechanically enforces decisive signal — no partial rebalances.
         self.discrete = bool(discrete)
+        # E.16/E.17 — reward shaping for risk-adjusted BTC growth. All modes
+        # keep BTC as the numéraire (returns/log-returns are BTC-equivalent).
+        #   "btc_log"     : log(btc_eq_t / btc_eq_{t-1})            (E.14 baseline)
+        #   "dsr"         : Moody-Saffell differential Sharpe ratio on BTC-eq
+        #                   simple returns — per-step contribution to cumulative
+        #                   Sharpe, so the policy optimises risk-adjusted growth.
+        #   "btc_log_dd"  : btc_log minus dd_penalty_lambda × current BTC-eq
+        #                   drawdown — directly penalises holding through DD.
+        if reward_mode not in ("btc_log", "dsr", "btc_log_dd"):
+            raise ValueError(f"unknown reward_mode: {reward_mode!r}")
+        self.reward_mode = reward_mode
+        self.dsr_eta = float(dsr_eta)
+        self.dd_penalty_lambda = float(dd_penalty_lambda)
 
         self.price_array = config["price_array"]
         self.tech_array = config["tech_array"]
@@ -170,7 +186,32 @@ class WeightCryptoEnv(gym.Env):
         # scale-invariant, and aligned with the project goal (grow the BTC stack).
         # Holding BTC ⇒ 0 reward (correct baseline). Holding ETH while ETH > BTC
         # ⇒ positive. Holding cash while BTC drops ⇒ positive.
-        reward = float(np.log(max(new_btc_eq, 1e-12) / max(pre_btc_eq, 1e-12)))
+        log_ret = float(np.log(max(new_btc_eq, 1e-12) / max(pre_btc_eq, 1e-12)))
+        if self.reward_mode == "dsr":
+            # Differential Sharpe ratio on BTC-eq simple returns (Moody-Saffell).
+            # r_t is the macro-step BTC-eq return; A,B are EMA estimates of its
+            # 1st/2nd moment. D_t is r_t's marginal effect on the running Sharpe.
+            r_t = float(new_btc_eq / max(pre_btc_eq, 1e-12) - 1.0)
+            eta = self.dsr_eta
+            dA = r_t - self._dsr_A
+            dB = r_t * r_t - self._dsr_B
+            var = self._dsr_B - self._dsr_A * self._dsr_A
+            if self._dsr_init and var > 1e-12:
+                reward = float((self._dsr_B * dA - 0.5 * self._dsr_A * dB)
+                               / (var ** 1.5))
+            else:
+                # Warm-up: no Sharpe estimate yet, fall back to log-return so the
+                # first macro-step still carries signal instead of a zero.
+                reward = log_ret
+            self._dsr_A += eta * dA
+            self._dsr_B += eta * dB
+            self._dsr_init = True
+        elif self.reward_mode == "btc_log_dd":
+            self._btc_eq_peak = max(self._btc_eq_peak, new_btc_eq)
+            drawdown = 1.0 - new_btc_eq / max(self._btc_eq_peak, 1e-12)
+            reward = log_ret - self.dd_penalty_lambda * float(drawdown)
+        else:  # "btc_log"
+            reward = log_ret
         if self.trade_penalty_lambda > 0.0 and pre_step_equity > 0:
             turnover_frac = float(delta_notional.sum()) / pre_step_equity
             reward -= self.trade_penalty_lambda * turnover_frac
@@ -239,6 +280,11 @@ class WeightCryptoEnv(gym.Env):
         start_btc_price = float(self.price_array[self.time, self.btc_index])
         self.btc_eq = float(self.initial_cash) / start_btc_price
         self.btc_daily_values = [self.btc_eq]
+        # E.16 DSR online estimators / E.17 drawdown peak — reset per episode.
+        self._dsr_A = 0.0
+        self._dsr_B = 0.0
+        self._dsr_init = False
+        self._btc_eq_peak = self.btc_eq
 
     def _get_state(self):
         price = self.price_array[self.time]

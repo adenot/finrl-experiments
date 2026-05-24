@@ -1973,6 +1973,90 @@ shaping) — and at minimum 20 seeds to match E.14's pool before any comparison.
 
 ---
 
+## Phase E.16+ — Research-driven push for 200% low-risk (added 2026-05-24)
+
+`/goal`: *"research more around FinRL, the public leaderboards and projects that
+show a good result. Then plan and run other experiments with the same goal as
+before — we want 200% low risk. Use multiple pairs, add indicators … and do your
+best."*
+
+### Literature scan (what actually moves the needle)
+
+Surveyed the FinRL contest series (2023–2025), FinRL-AlphaSeek, and recent
+crypto-RL papers. Findings, ranked by fit to *our* goal (grow BTC stack, low
+trades, low drawdown so leverage becomes tenable):
+
+1. **Risk-adjusted reward is the highest-leverage lever for "low risk."**
+   - Moody-Saffell **Differential Sharpe Ratio (DSR)** — online, per-step
+     contribution to the cumulative Sharpe. Maintain EMAs
+     `A_t = A_{t-1} + η(r_t − A_{t-1})`, `B_t = B_{t-1} + η(r_t² − B_{t-1})`;
+     reward `D_t = (B_{t-1}ΔA_t − ½A_{t-1}ΔB_t) / (B_{t-1} − A_{t-1}²)^{3/2}`.
+     We feed it **BTC-eq returns** so the numéraire stays BTC. → **E.16**.
+   - 2025 SAC-vs-DDPG crypto paper (arXiv:2511.20678, BTC/ETH/LTC/DOGE): SAC +
+     DSR-style reward gave **2.76× vs 2.04× Markowitz** with **−40.9% MaxDD vs
+     −68/72%**. Entropy-regularised stochastic policy = lower drawdown. Risk
+     metrics they track and we should report: Sortino, **Calmar (CAGR/MaxDD)**,
+     CVaR-95.
+   - "Risk-Aware RL Reward" (arXiv:2506.04358): DSR beat raw-return reward on
+     risk-adjusted metrics; η small (≈0.01–0.05), warm-up first steps.
+
+2. **Drawdown is the binding constraint on reaching 200%.** Our honest base is
+   ~+9.5–33% CAGR but ~36–50% MaxDD; 200% needs ~3–5× leverage, untenable at
+   50% DD. So: directly penalise drawdown in reward → **E.17**
+   (`reward = btc_log − λ·current_BTC_drawdown`). A signal with the same return
+   but 20% DD changes the leverage math entirely.
+
+3. **Ensemble diversity is a real technique, and fixes our seed-collapse.**
+   AlphaSeek/contest winners explicitly add **KL/entropy penalties** so the
+   pooled agents stay *different* (majority vote only helps if votes differ).
+   Our E.14/E.15 ensembles kept collapsing to one seed's policy. → **E.19**
+   (entropy-coef sweep + pick ensemble on a **validation split, not the test
+   set** — also clears the methodology debt flagged in PROMOTED_SIGNALS).
+
+4. **Features that the literature consistently finds useful** (and we don't have
+   yet): realized volatility, cross-asset return spreads/momentum, and an
+   explicit trend/regime feature. AlphaSeek runs Alpha101 factors through an
+   LSTM/GRU; our RecurrentPPO already supplies the recurrence, so the cheap win
+   is better *inputs*. → **E.18** (gated behind reward shaping showing a signal,
+   per the "don't add features before the agent uses what it has" rule).
+
+5. **Interpretable action = pick-a-strategy** (DQN-selects-among-RSI/SMA/BB/
+   Momentum/VWAP, reported 120× but un-cost/overfit-checked — treat as
+   *inspiration not result*). Our Discrete(N+1) pick-an-asset already embodies
+   the decisive-signal philosophy; noted, not prioritised.
+
+### Plan & order (one variable at a time, per CLAUDE.md methodology)
+
+reward shaping (**E.16 DSR**, **E.17 drawdown-penalty**) → keep the winner →
+features (**E.18**) → reliability/ensemble (**E.19**). All on the E.14 canonical
+recipe (RecurrentPPO, `MlpLstmPolicy` h=16, Discrete(N+1), monthly
+`decision_freq=30`, 4yr walk-forward, BTC/ETH/SOL), 10 seeds each, ensembled,
+judged by the promotion rule (≥2 of {BTC stack, BTC-MaxDD, Trades/yr} improve,
+third within noise). Every experiment reports BTC stack **and** Calmar so the
+"low risk" half of the goal is auditable, not just return.
+
+> Reality check carried forward from E.14 validation: the 3-asset oracle ceiling
+> is +236% CAGR, and unleveraged reliable capture is ~+10–20%. If reward shaping
+> can hold return while cutting MaxDD toward ~20%, modest (~3×) leverage reaches
+> 200% with tolerable risk — that is the realistic route, and the bar E.16–E.19
+> are measured against.
+
+### E.16 — Differential Sharpe Ratio reward (BTC-numéraire)
+
+_status: running — results below when seeds complete._
+
+### E.17 — Drawdown-penalized BTC reward
+
+_status: queued behind E.16._
+
+### E.18 — Expanded indicator set
+
+_status: queued (gated on E.16/E.17 showing signal)._
+
+### E.19 — Ensemble diversity & validation-split selection
+
+_status: queued._
+
 ---
 
 ## Phase 1 — Reward shaping (USD-numéraire, legacy)

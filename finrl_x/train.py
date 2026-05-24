@@ -57,6 +57,15 @@ def parse_args():
                         "(rather than 'ppo_btc_eth.zip'); backtest must match.")
     p.add_argument("--lstm-hidden", type=int, default=16,
                    help="LSTM hidden size for --recurrent. Default 16 (E.14 winner).")
+    p.add_argument("--reward-mode", choices=["btc_log", "dsr", "btc_log_dd"],
+                   default="btc_log",
+                   help="E.16/E.17 — reward shaping. 'btc_log' (default, E.14 baseline), "
+                        "'dsr' (differential Sharpe on BTC-eq returns), "
+                        "'btc_log_dd' (btc_log minus λ×current BTC drawdown).")
+    p.add_argument("--dsr-eta", type=float, default=0.04,
+                   help="E.16 — DSR EMA learning rate (≈1/episode-length). Default 0.04.")
+    p.add_argument("--dd-penalty-lambda", type=float, default=0.0,
+                   help="E.17 — drawdown penalty weight for reward-mode btc_log_dd.")
     return p.parse_args()
 
 
@@ -109,7 +118,10 @@ def _train_one_window(train_df: pd.DataFrame, test_df: pd.DataFrame,
                       net_arch: list[int] | None = None,
                       recurrent: bool = False,
                       lstm_hidden: int = 16,
-                      btc_index: int = 0) -> None:
+                      btc_index: int = 0,
+                      reward_mode: str = "btc_log",
+                      dsr_eta: float = 0.04,
+                      dd_penalty_lambda: float = 0.0) -> None:
     train_price, train_tech = df_to_arrays(train_df, INDICATORS)
     test_price, test_tech = df_to_arrays(test_df, INDICATORS)
 
@@ -121,6 +133,9 @@ def _train_one_window(train_df: pd.DataFrame, test_df: pd.DataFrame,
         decision_freq=decision_freq,
         trade_penalty_lambda=trade_penalty_lambda,
         discrete=discrete,
+        reward_mode=reward_mode,
+        dsr_eta=dsr_eta,
+        dd_penalty_lambda=dd_penalty_lambda,
     )
     train_env.reset(seed=seed)
 
@@ -136,6 +151,9 @@ def _train_one_window(train_df: pd.DataFrame, test_df: pd.DataFrame,
         decision_freq=decision_freq,
         trade_penalty_lambda=trade_penalty_lambda,
         discrete=discrete,
+        reward_mode=reward_mode,
+        dsr_eta=dsr_eta,
+        dd_penalty_lambda=dd_penalty_lambda,
     )
     eval_env.reset(seed=seed)
 
@@ -176,7 +194,10 @@ def train(seed: int = 0, exp: str | None = None,
           train_years: int = 2,
           data_path: str | None = None,
           recurrent: bool = False,
-          lstm_hidden: int = 16) -> None:
+          lstm_hidden: int = 16,
+          reward_mode: str = "btc_log",
+          dsr_eta: float = 0.04,
+          dd_penalty_lambda: float = 0.0) -> None:
     if discrete and algo != "ppo":
         raise SystemExit("--discrete requires --algo ppo (SAC does not support discrete actions)")
     df = load_data(data_path) if data_path else load_data()
@@ -195,7 +216,10 @@ def train(seed: int = 0, exp: str | None = None,
                               net_arch=net_arch,
                               recurrent=recurrent,
                               lstm_hidden=lstm_hidden,
-                              btc_index=btc_index)
+                              btc_index=btc_index,
+                              reward_mode=reward_mode,
+                              dsr_eta=dsr_eta,
+                              dd_penalty_lambda=dd_penalty_lambda)
         return
 
     train_df, test_df = split_data(df)
@@ -208,7 +232,10 @@ def train(seed: int = 0, exp: str | None = None,
                       net_arch=net_arch,
                       recurrent=recurrent,
                       lstm_hidden=lstm_hidden,
-                      btc_index=btc_index)
+                      btc_index=btc_index,
+                      reward_mode=reward_mode,
+                      dsr_eta=dsr_eta,
+                      dd_penalty_lambda=dd_penalty_lambda)
 
 
 def main():
@@ -225,7 +252,10 @@ def main():
           train_years=args.train_years,
           data_path=args.data_path,
           recurrent=args.recurrent,
-          lstm_hidden=args.lstm_hidden)
+          lstm_hidden=args.lstm_hidden,
+          reward_mode=args.reward_mode,
+          dsr_eta=args.dsr_eta,
+          dd_penalty_lambda=args.dd_penalty_lambda)
 
 
 if __name__ == "__main__":
