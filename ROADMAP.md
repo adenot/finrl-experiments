@@ -2254,7 +2254,70 @@ floor without gutting return, the conclusion is that 36.6% is the irreducible
 BTC-relative drawdown of this universe on this chain, and 200% needs either more
 assets/longer data or accepting the leverage risk.
 
-_status: training E.19a + E.19b (parallel)._
+**Verdict: NOT promoted — the DD wall is a real trade-off, confirmed.** Honest:
+
+| | crowd BTC | CAGR | DD | beat-HODL |
+|---|---|---|---|---|
+| E.17 λ=0.15 (champion) | **1.545** | +23.1% | 36.6% | 85% |
+| E.19a (λ=0.5, thr=0.15) | 1.037 | +1.7% | 45.1% | 30% |
+| E.19b (λ=1.0, thr=0.20) | 1.100 | +4.6% | 34.2% | 40% |
+| E.19b, honest top-k=5 | 0.936 | −3.1% | **19.8%** | — |
+
+The floor **is** breakable — E.19b's top-5 reached **19.8% DD** — but only by making
+the policy so cash-heavy it underperforms HODL (0.936). Every config that pushed
+DD below ~36% lost more return than risk it removed. **36.6% (E.17) is the knee of
+the return/risk frontier** for drawdown-penalty reward shaping on BTC/ETH/SOL over
+this chain. **DO NOT RETRY** harder/threshold drawdown penalties — the trade-off is
+structural, not a tuning miss. Lowering DD further needs a *structural* change
+(more assets for genuine diversification, longer/again-different OOS data, or a
+better base signal), not more reward pressure.
+
+_status: dead-end, recorded. E.17 remains champion._
+
+---
+
+## Phase E.16–E.19 — sprint synthesis (research-driven push for 200% low-risk)
+
+**Mandate (`/goal`):** research FinRL/leaderboards, then run experiments toward
+200% low-risk using multiple pairs, more indicators, and new ideas.
+
+**What was tried, and what held up (all judged on honest, lookback-free OOS):**
+
+| exp | idea (research source) | honest crowd result | verdict |
+|---|---|---|---|
+| E.16 | differential Sharpe reward (Moody-Saffell; SAC/DSR papers) | 0.89 BTC (below HODL) | ✗ dead-end |
+| **E.17** | **drawdown-penalty reward (risk-aware reward lit.)** | **1.545 / +23.1% / 36.6% DD / 85%** | **✓ PROMOTED** |
+| E.18 | +features: realized-vol, momentum, SOL cross-asset (AlphaSeek) | 1.283 / 70% | ✗ features hurt |
+| E.19 | threshold drawdown penalty (attack the DD wall) | ≤1.10, or 19.8% DD at a loss | ✗ trade-off wall |
+
+**The one durable win:** a BTC-drawdown penalty in the reward (λ=0.15) lifts the
+honest crowd vote from E.14's 1.209 → **1.545 BTC** and cuts max-drawdown
+50.7% → **36.6%**, with reliability 82% → 85% — the first change to honestly beat
+both HODL and the prior champion on stack, drawdown, and reliability at once.
+
+**The methodology win (arguably bigger):** `select_ensemble_oos.py` does honest
+walk-forward seed selection (no test-set peek). It exposed that **E.14's famous
++33% was selection bias** — honestly it's ≈ break-even with HODL. Every number in
+this sprint is reported on the honest crowd vote, which is *stable across 10 and
+20 seeds* (the consensus isn't a seed-pool artifact).
+
+**On the 200% low-risk goal — honest reality:**
+- The honest unleveraged edge is **+23% CAGR at 36.6% drawdown** (Calmar 0.63).
+- 200% unleveraged is **out of reach**: the 3-asset oracle ceiling is +236% and
+  the best repeatable capture is ~+23%.
+- The DD wall (36.6%) is the binding constraint, and E.19 proved it can't be
+  pushed lower without surrendering the return that makes leverage worthwhile.
+- Therefore **200% would require ~3–5× leverage on the E.17 signal**, and at
+  36.6% DD that means ~110–180% leveraged drawdown — *not* "low risk".
+
+**Honest bottom line:** the project now has a signal that *honestly* beats HODL in
+BTC terms with materially lower drawdown and high seed-reliability — a genuine,
+shippable improvement and the right foundation. But "200% **and** low risk"
+simultaneously is not attainable on BTC/ETH/SOL with these methods; it's a
+return-vs-risk frontier, and we pushed it to its knee. Next structural levers (not
+more reward shaping): a larger/again-different asset universe for real
+diversification, a longer OOS chain as forward data accrues, or a fundamentally
+richer signal (e.g. a bigger recurrent core that can actually use extra features).
 
 ---
 
