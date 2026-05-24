@@ -9,7 +9,9 @@ from stable_baselines3.common.callbacks import EvalCallback
 from sb3_contrib import RecurrentPPO
 
 from finrl_x.env_weight import WeightCryptoEnv
-from shared.data_utils import load_data, df_to_arrays, split_data, INDICATORS
+from shared.data_utils import (
+    load_data, df_to_arrays, split_data, btc_column_index, INDICATORS,
+)
 from shared.runs import run_dir
 from shared.walkforward import iter_windows
 
@@ -106,12 +108,14 @@ def _train_one_window(train_df: pd.DataFrame, test_df: pd.DataFrame,
                       discrete: bool = False,
                       net_arch: list[int] | None = None,
                       recurrent: bool = False,
-                      lstm_hidden: int = 16) -> None:
+                      lstm_hidden: int = 16,
+                      btc_index: int = 0) -> None:
     train_price, train_tech = df_to_arrays(train_df, INDICATORS)
     test_price, test_tech = df_to_arrays(test_df, INDICATORS)
 
     train_env = WeightCryptoEnv(
-        config={"price_array": train_price, "tech_array": train_tech},
+        config={"price_array": train_price, "tech_array": train_tech,
+                "btc_index": btc_index},
         lookback=1, initial_capital=1_000_000,
         buy_cost_pct=0.001, sell_cost_pct=0.001,
         decision_freq=decision_freq,
@@ -125,6 +129,7 @@ def _train_one_window(train_df: pd.DataFrame, test_df: pd.DataFrame,
             "price_array": test_price,
             "tech_array": test_tech,
             "tech_scale": train_env.tech_scale,
+            "btc_index": btc_index,
         },
         lookback=1, initial_capital=1_000_000,
         buy_cost_pct=0.001, sell_cost_pct=0.001,
@@ -175,6 +180,7 @@ def train(seed: int = 0, exp: str | None = None,
     if discrete and algo != "ppo":
         raise SystemExit("--discrete requires --algo ppo (SAC does not support discrete actions)")
     df = load_data(data_path) if data_path else load_data()
+    btc_index = btc_column_index(df)
 
     if walkforward:
         if exp is None:
@@ -188,7 +194,8 @@ def train(seed: int = 0, exp: str | None = None,
                               discrete=discrete,
                               net_arch=net_arch,
                               recurrent=recurrent,
-                              lstm_hidden=lstm_hidden)
+                              lstm_hidden=lstm_hidden,
+                              btc_index=btc_index)
         return
 
     train_df, test_df = split_data(df)
@@ -200,7 +207,8 @@ def train(seed: int = 0, exp: str | None = None,
                       discrete=discrete,
                       net_arch=net_arch,
                       recurrent=recurrent,
-                      lstm_hidden=lstm_hidden)
+                      lstm_hidden=lstm_hidden,
+                      btc_index=btc_index)
 
 
 def main():

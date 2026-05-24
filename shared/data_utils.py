@@ -62,6 +62,22 @@ def df_to_arrays(
     return price_array, tech_array
 
 
+def btc_column_index(df: pd.DataFrame, btc_tic: str = "BTC") -> int:
+    """Index of BTC in the alphabetically-sorted ticker list.
+
+    ``df_to_arrays`` lays out assets by ``sorted(df['tic'].unique())``, so the
+    column position of BTC depends on the rest of the universe. For BTC/ETH and
+    BTC/ETH/SOL this is 0, but adding BNB pushes BTC to index 1
+    (BNB, BTC, ETH, SOL). The env uses this index for the BTC-numéraire reward
+    and the discrete action mapping, so it must be derived from the data, not
+    assumed to be 0.
+    """
+    tickers = sorted(df["tic"].unique())
+    if btc_tic not in tickers:
+        raise ValueError(f"{btc_tic} not found in tickers {tickers}")
+    return tickers.index(btc_tic)
+
+
 def split_data(df: pd.DataFrame) -> tuple[pd.DataFrame, pd.DataFrame]:
     """Split into train and test sets."""
     train = df[df["date"] <= TRAIN_END].copy()

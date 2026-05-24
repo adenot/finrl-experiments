@@ -36,7 +36,7 @@ from shared.btc_metrics import (
     btc_cagr,
     btc_prices_from_price_array,
 )
-from shared.data_utils import load_data, df_to_arrays, INDICATORS
+from shared.data_utils import load_data, df_to_arrays, btc_column_index, INDICATORS
 from shared.runs import save_results
 from shared.walkforward import iter_windows
 
@@ -77,6 +77,7 @@ def ensemble_walkforward(seeds: list[int], exp: str, train_years: int = 4,
                           recurrent: bool = False,
                           algo: str = "ppo") -> dict:
     df = load_data(data_path) if data_path else load_data()
+    btc_index = btc_column_index(df)
     chained_curve: list[float] = [1_000_000.0]
     chained_btc: list[float] = [1.0]
     last_capital = 1_000_000.0
@@ -101,7 +102,8 @@ def ensemble_walkforward(seeds: list[int], exp: str, train_years: int = 4,
             continue
 
         env = WeightCryptoEnv(
-            config={"price_array": test_price, "tech_array": test_tech, "tech_scale": tscale},
+            config={"price_array": test_price, "tech_array": test_tech,
+                    "tech_scale": tscale, "btc_index": btc_index},
             lookback=1, initial_capital=1_000_000,
             buy_cost_pct=0.001, sell_cost_pct=0.001,
             decision_freq=decision_freq, discrete=True,

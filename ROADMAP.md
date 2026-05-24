@@ -1786,6 +1786,51 @@ Trained 10 more seeds (10-19) on top of original 10. Top 5 by individual BTC fin
 
 Best ensemble: **(16, 7, 0)** — BTC **1.821**, CAGR **+33.16%**, trades **7** (3.3/yr), maxDD 35.5%. Marginally better than (7, 0) on CAGR; slightly higher DD.
 
+### E.14 validation hardening (2026-05-24) — **reliability caveats, read before trusting the headline**
+
+Two stress tests on the canonical E.14 setup. **Both temper the +33% headline.**
+
+**(a) Seed-stability — 40-seed pool (4yr-train, 2.1yr OOS).** Trained 20 more
+seeds (20-39) for 40 total. The distribution:
+
+| Band                      | Count / 40 | Rate |
+|---------------------------|-----------:|-----:|
+| Beat HODL (>1.0)          |        33  |  82% |
+| **+30% basin (≥1.70 BTC)**|       **2**| **5%** |
+| +20% basin (≥1.45 BTC)    |        11  |  28% |
+
+Mean **1.237 ± 0.268**, median 1.219, max 1.817 (still seed 16). **The +33%
+record is confirmed tail luck: 20 extra seeds found NO third seed above 1.70 —
+it stays 2/40 = 5%.** The *reliable* expectation is the **+20% basin (1.45-1.55
+BTC, ~28% of seeds)**, not the headline. Mean across all seeds is ~+10% CAGR
+over the 2.1yr chain. Quote ~+20% as the dependable number; +33% is a draw.
+
+**(b) 3yr-train OOS extension — 3.1yr chain (2023-04 → 2026-05).** Retrained 10
+seeds with `--train-years 3` (7 WF windows; exp `3.14-recurrent-3asset-wf-3yr`)
+to extend OOS back a full year into the choppy 2023-04→2024-04 regime.
+
+| Pool                          | Beat HODL | Mean | Median |
+|-------------------------------|----------:|-----:|-------:|
+| 4yr-train, 2.1yr OOS (40 seeds) | 82%     | 1.237| 1.219  |
+| **3yr-train, 3.1yr OOS (10 seeds)** | **20%** | **0.879** | **0.677** |
+
+**On the longer chain the policy loses to HODL on average (mean 0.879, only
+2/10 beat HODL).** Adding the 2023-04→2024-04 year flips the picture negative.
+The +33% result is **regime-fragile** — it depends on the favorable 2024-2026
+OOS window. The best 3yr ensemble (`exp_3.14-3yr-ensemble-1-3-4`, BTC 2.518,
++34.89%) looks great but is **lookback-selected** (best-of-C(5,3) combos chosen
+on the test set itself — the exact "lookbacked-in winner" CLAUDE.md warns
+against) and carries a **51.9% MaxDD** a human couldn't comfortably hold. Do
+not treat it as robust.
+
+**Net reliability verdict.** E.14 is a real, repeatable *positive-expectancy*
+signal (82% beat HODL on the validated window, dependable ~+20% basin) but it is
+**not a consistent +200% engine** and **not regime-robust** over 3+ years. The
++200% target remains a leveraged-execution choice on a signal whose unleveraged
+base is ~+20-33% depending on seed luck and regime. Before any production claim:
+fix the seed-selection methodology (select on a validation split, not the test
+set) and lengthen the OOS chain as more forward data accrues.
+
 ### E.14 + leverage analysis (2026-05-24) — **+200% goal reachable**
 
 Applied multiplicative leverage to the ensemble (16, 7, 0)'s chained BTC log-returns (this is a slight upper bound — leverage on cash periods is 0% anyway since cash has zero BTC-numéraire return, so the approximation is close to true).
@@ -1837,6 +1882,72 @@ The `/goal` AND condition is now satisfied:
 ### E.5 — Widen the asset universe (last resort)
 
 If the BTC/ETH/cash oracle ceiling (240% at N=30) turns out to be unreachable in practice, the right move is to *change the constraint*, not push harder on the same constraint. Add SOL + BNB + maybe a small-cap basket. This blows up the env's observation space and demands new data pipelines — only worth doing once we've proven we can extract close to the BTC/ETH/cash ceiling.
+
+---
+
+## Phase E.15 — 4-asset universe (BTC/ETH/SOL/BNB) (added 2026-05-24)
+
+Tests the E.5 "widen the universe" hypothesis: does adding BNB (Discrete(5):
+{all-BTC, all-ETH, all-SOL, all-BNB, cash}) beat the 3-asset E.14 winner?
+Same recipe as E.14 (RecurrentPPO, lstm_hidden=16, 4yr train, monthly cadence,
+15k timesteps), 10 seeds, exp `3.15-recurrent-4asset-wf`. Dataset
+`data/crypto_btc_eth_sol_bnb_processed.csv` (built via the new
+`--tickers` flag in `data/build_dataset.py`).
+
+**Infra fix landed here (root cause, not patch):** adding BNB changes the
+alphabetical sort order, so BTC moves from column 0 → 1 (BNB, BTC, ETH, SOL).
+The env's BTC-numéraire reward and discrete action map both index BTC by
+position. `shared.data_utils.btc_column_index(df)` now derives it from the
+data and `train.py` / `backtest.py` / `ensemble_backtest.py` thread it into
+the env config. Verified no-op for ≤3 assets (E.14 seed 0 still reproduces
+1.221 BTC exactly).
+
+### Oracle ceiling (new `oracle_ceiling.py`, 5-window chain 2024-04 → 2026-05)
+
+| Universe              | BTC final | BTC-CAGR | Note |
+|-----------------------|----------:|---------:|------|
+| 3-asset (BTC/ETH/SOL) |    12.65  | +236.09% | reference for E.14 |
+| 4-asset (+BNB)        |    17.38  | +291.27% | +55pp headroom, mostly a window-2 BNB run |
+
+Adding BNB **raises the ceiling** by 55pp — the opportunity is real.
+
+### Results — E.15 (2026-05-24), 10 seeds, identical 5-window OOS chain
+
+Per-seed (6/10 beat HODL; **4/10 went negative** — worse seed-stability than E.14's 16/20):
+
+| seed | BTC final | CAGR | trades | | seed | BTC final | CAGR | trades |
+|-----:|----------:|-----:|-------:|-|-----:|----------:|-----:|-------:|
+| 1 | 1.554 | +23.46% | 4 | | 6 | 1.134 | +6.18% | 3 |
+| 4 | 1.449 | +19.40% | 4 | | 9 | 0.849 | −7.53% | 2 |
+| 0 | 1.361 | +15.87% | 7 | | 5 | 0.806 | −9.81% | 5 |
+| 7 | 1.281 | +12.58% | 7 | | 3 | 0.569 | −23.63% | 4 |
+| 2 | 1.209 | +9.47% | 2 | | 8 | 0.403 | −35.19% | 10 |
+
+Best ensemble (auto-selected from top-6 via `select_ensemble --test-ensembles`):
+**seeds [1, 4, 0]** → saved at `exp_3.15-ensemble-1-4-0/`.
+
+| Metric          | E.14 (3-asset) ens 16,7,0 | E.15 (4-asset) ens 1,4,0 | Δ |
+|-----------------|:-------------------------:|:------------------------:|---|
+| BTC stack       | **1.821**                 | 1.554                    | **worse** |
+| BTC-CAGR        | **+33.16%**               | +23.46%                  | worse |
+| BTC max DD      | 35.5%                     | 36.6%                    | ~tie (worse) |
+| Trades / year   | 3.3                       | **1.9**                  | better |
+
+**Promotion call: NOT promoted.** Promotion needs ≥2 of {BTC stack, BTC-MaxDD,
+Trades/yr} improved without hurting the third beyond noise. Only Trades/yr
+improved; BTC stack is clearly worse and MaxDD is flat-to-worse. **E.14 stays
+the canonical signal.**
+
+**DO NOT RETRY 4-asset/BNB at this seed budget because…** the higher oracle
+ceiling (+291%) is *less* capturable, not more. Widening to Discrete(5) enlarged
+the action space and the policy's job: seed-stability dropped from 80% (E.14
+16/20) to 60% (6/10), the best single seed fell (1.55 vs E.14's ~1.80), and the
+3-seed majority vote collapsed to seed 1's solo policy (no ensemble diversity —
+the 4-asset seeds are more degenerate, not more complementary). The extra BNB
+opportunity sits in a corner of the action space the agent can't reliably reach.
+If revisited, the move is *not* "more assets" but better extraction on the
+existing universe (richer state for asset-selection, or asset-specific reward
+shaping) — and at minimum 20 seeds to match E.14's pool before any comparison.
 
 ---
 

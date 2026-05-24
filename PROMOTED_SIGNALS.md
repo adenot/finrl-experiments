@@ -158,9 +158,11 @@ across machines / library versions). Use `select_ensemble.py --top-k 10
 ### Known caveats
 
 1. **OOS chain is only 2.1 years** (2024-04 → 2026-05). With 4-yr training and SOL data starting 2020-04, only 5 walk-forward folds fit. Need more years of forward data for robust validation.
-2. **Best 3-asset oracle ceiling is +353% CAGR.** Our policy at +33% captures ~9% of the oracle — there's headroom but also signal limits.
-3. **Seed luck matters:** only ~25-35% of seeds reach the "good basin" (≥+20% CAGR). Always train 10+ seeds; never rely on a single seed.
-4. **Leverage is an execution-time choice**, not built into the trained policy. Real-world leveraged execution must account for funding rates (3-15%/yr at 5× on crypto perpetuals) and slippage on liquidation events.
+2. **3-asset oracle ceiling is +236% CAGR** on this 5-window chain (`oracle_ceiling.py`; 4-asset/+BNB lifts it to +291% but is *less* capturable — see ROADMAP E.15). Our policy at +33% captures ~14% of the oracle — headroom exists but so do hard signal limits.
+3. **The +33% headline is tail luck (2/40 seeds = 5%).** Validation hardening (ROADMAP "E.14 validation hardening") trained a 40-seed pool: 82% beat HODL, but only **2/40 reach the +30% basin** and the record seed (16) is one draw. The **dependable expectation is the +20% basin (1.45-1.55 BTC, ~28% of seeds)**, mean ~+10-20% CAGR. Quote +20%, not +33%, as the reliable number. Always train 10+ (ideally 20+) seeds; never rely on a single seed.
+4. **Regime-fragile over longer windows.** Retrained with 3yr windows over a 3.1yr OOS chain (2023-04 → 2026-05), only **2/10 seeds beat HODL (mean 0.879 — below HODL)**. The +33% result depends on the favorable 2024-2026 window; it is NOT validated as a multi-year-robust engine. The seemingly-great 3yr ensemble (2.518 BTC) is lookback-selected on the test set and carries 52% MaxDD — do not trust it.
+5. **Leverage is an execution-time choice**, not built into the trained policy. The +200% target is reached only via 3-5× leverage on this signal; real leveraged execution must account for funding rates (3-15%/yr at 5× on crypto perpetuals) and slippage on liquidation events.
+6. **Methodology debt:** seed selection currently peeks at the test set. A trustworthy pipeline must pick the ensemble seeds on a held-out validation split, not on OOS btc_final.
 
 ---
 

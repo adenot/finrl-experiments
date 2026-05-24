@@ -12,7 +12,9 @@ from sb3_contrib import RecurrentPPO
 from finrl_x.env_weight import WeightCryptoEnv
 from finrl_x.train import model_filename
 from shared.btc_metrics import btc_eq_curve, btc_max_drawdown, btc_cagr, btc_metrics, btc_prices_from_price_array
-from shared.data_utils import load_data, df_to_arrays, split_data, INDICATORS
+from shared.data_utils import (
+    load_data, df_to_arrays, split_data, btc_column_index, INDICATORS,
+)
 from shared.runs import run_dir, save_results
 from shared.walkforward import iter_windows
 
@@ -71,14 +73,16 @@ def _backtest_one_window(train_df: pd.DataFrame, test_df: pd.DataFrame,
                          out_dir: Path, seed: int,
                          decision_freq: int = 1, algo: str = "ppo",
                          discrete: bool = False,
-                         recurrent: bool = False) -> dict:
+                         recurrent: bool = False,
+                         btc_index: int = 0) -> dict:
     _, train_tech = df_to_arrays(train_df, INDICATORS)
     test_price, test_tech = df_to_arrays(test_df, INDICATORS)
     train_tech_max = np.max(np.abs(train_tech), axis=0)
     tech_scale = np.where(train_tech_max > 1e-6, train_tech_max, 1.0)
 
     test_env = WeightCryptoEnv(
-        config={"price_array": test_price, "tech_array": test_tech, "tech_scale": tech_scale},
+        config={"price_array": test_price, "tech_array": test_tech,
+                "tech_scale": tech_scale, "btc_index": btc_index},
         lookback=1, initial_capital=INITIAL_CAPITAL,
         buy_cost_pct=0.001, sell_cost_pct=0.001,
         decision_freq=decision_freq,
@@ -192,14 +196,16 @@ def _backtest_single(seed: int, exp: str | None, decision_freq: int = 1,
                      algo: str = "ppo", discrete: bool = False,
                      recurrent: bool = False) -> dict:
     df = load_data()
+    btc_index = btc_column_index(df)
     train_df, test_df = split_data(df)
     test_price, _ = df_to_arrays(test_df, INDICATORS)
-    bh_return = (test_price[-1, 0] / test_price[0, 0] - 1) * 100
+    bh_return = (test_price[-1, btc_index] / test_price[0, btc_index] - 1) * 100
 
     out_dir = run_dir(VERSION, exp=exp, seed=seed if exp else None)
     res = _backtest_one_window(train_df, test_df, out_dir, seed,
                                decision_freq=decision_freq, algo=algo,
-                               discrete=discrete, recurrent=recurrent)
+                               discrete=discrete, recurrent=recurrent,
+                               btc_index=btc_index)
     res["exp"] = exp
     res["algo"] = algo
 
@@ -221,6 +227,7 @@ def _backtest_walkforward(seed: int, exp: str, decision_freq: int = 1,
                           data_path: str | None = None,
                           recurrent: bool = False) -> dict:
     df = load_data(data_path) if data_path else load_data()
+    btc_index = btc_column_index(df)
     per_window: list[dict] = []
     chained_curve: list[float] = [INITIAL_CAPITAL]
     chained_btc: list[float] = [1.0]
@@ -235,7 +242,8 @@ def _backtest_walkforward(seed: int, exp: str, decision_freq: int = 1,
             continue
         res = _backtest_one_window(tr, te, out_dir, seed,
                                    decision_freq=decision_freq, algo=algo,
-                                   discrete=discrete, recurrent=recurrent)
+                                   discrete=discrete, recurrent=recurrent,
+                                   btc_index=btc_index)
         res["window"] = w
         save_results(out_dir / "results.json", res)
         per_window.append(res)

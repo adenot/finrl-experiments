@@ -34,6 +34,26 @@ DATA_DIR = Path("data")
 TICKERS = [("BTC-USD", "BTC"), ("ETH-USD", "ETH"), ("SOL-USD", "SOL")]
 
 
+def _parse_tickers(spec: str) -> list[tuple[str, str]]:
+    """Parse a ``--tickers`` spec like 'BTC-USD:BTC,ETH-USD:ETH' into pairs.
+
+    Each comma-separated entry is ``<yf_symbol>:<project_tic>``. Used to build a
+    wider universe (e.g. + BNB) without mutating the default TICKERS — the
+    column sort order in df_to_arrays then determines per-asset indices, which
+    is why the env derives btc_index from the data rather than assuming 0.
+    """
+    pairs = []
+    for entry in spec.split(","):
+        entry = entry.strip()
+        if not entry:
+            continue
+        yf_sym, _, tic = entry.partition(":")
+        if not tic:
+            raise SystemExit(f"--tickers entry '{entry}' must be '<yf_symbol>:<tic>'")
+        pairs.append((yf_sym.strip(), tic.strip()))
+    return pairs
+
+
 def parse_args():
     p = argparse.ArgumentParser()
     p.add_argument("--start", default="2021-01-01",
@@ -42,6 +62,11 @@ def parse_args():
                    help="Last daily bar to fetch (exclusive). Default = today.")
     p.add_argument("--out", default=str(DATA_DIR / "crypto_btc_eth_processed.csv"),
                    help="Output CSV path.")
+    p.add_argument("--tickers", default=None,
+                   help="Override the default universe. Comma-separated "
+                        "'<yf_symbol>:<tic>' pairs, e.g. "
+                        "'BTC-USD:BTC,ETH-USD:ETH,SOL-USD:SOL,BNB-USD:BNB'. "
+                        "Default uses the module TICKERS list.")
     p.add_argument("--no-backup", action="store_true",
                    help="Do not back up an existing output CSV before overwriting.")
     return p.parse_args()
@@ -110,8 +135,10 @@ def main():
         shutil.copy2(out_path, backup)
         print(f"  backed up existing dataset → {backup}")
 
+    tickers = _parse_tickers(args.tickers) if args.tickers else TICKERS
+
     frames = []
-    for yf_sym, tic in TICKERS:
+    for yf_sym, tic in tickers:
         print(f"[fetch] {yf_sym} ({tic})  {args.start} → {args.end or 'today'}")
         per_tic = _fetch_one(yf_sym, tic, args.start, args.end)
         per_tic = _add_indicators(per_tic)
