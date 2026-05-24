@@ -191,21 +191,35 @@ class WeightCryptoEnv(gym.Env):
             # Differential Sharpe ratio on BTC-eq simple returns (Moody-Saffell).
             # r_t is the macro-step BTC-eq return; A,B are EMA estimates of its
             # 1st/2nd moment. D_t is r_t's marginal effect on the running Sharpe.
+            #
+            # Numerical stability (root-cause fix, not a patch): the raw formula
+            # divides by var^1.5, which explodes when the EMA variance is near
+            # zero — exactly the regime in the first few macro-steps of every
+            # episode (B≈A²). Unbounded, this produced rewards up to ~5e7 and a
+            # value_loss of ~3e6 that swamped the LSTM gradients. Three guards:
+            #   (1) warm-up — emit the log-return for the first DSR_WARMUP steps
+            #       while A,B accumulate, so the degenerate near-zero-var region
+            #       never reaches the policy;
+            #   (2) variance floor DSR_VAR_FLOOR=1e-2 — healthy monthly-crypto
+            #       variance is ≈0.04 (so the floor never binds in-regime and
+            #       D_t stays O(1)); it only caps the degenerate low-var blow-up;
+            #   (3) a final clip to ±DSR_CLIP as a hard safety net.
+            DSR_WARMUP, DSR_VAR_FLOOR, DSR_CLIP = 2, 1e-2, 5.0
             r_t = float(new_btc_eq / max(pre_btc_eq, 1e-12) - 1.0)
             eta = self.dsr_eta
             dA = r_t - self._dsr_A
             dB = r_t * r_t - self._dsr_B
-            var = self._dsr_B - self._dsr_A * self._dsr_A
-            if self._dsr_init and var > 1e-12:
-                reward = float((self._dsr_B * dA - 0.5 * self._dsr_A * dB)
-                               / (var ** 1.5))
+            var = max(self._dsr_B - self._dsr_A * self._dsr_A, DSR_VAR_FLOOR)
+            if self._dsr_steps >= DSR_WARMUP:
+                d_t = (self._dsr_B * dA - 0.5 * self._dsr_A * dB) / (var ** 1.5)
+                reward = float(np.clip(d_t, -DSR_CLIP, DSR_CLIP))
             else:
-                # Warm-up: no Sharpe estimate yet, fall back to log-return so the
-                # first macro-step still carries signal instead of a zero.
+                # Warm-up: Sharpe estimate not yet meaningful — carry log-return
+                # so the early macro-steps still provide signal.
                 reward = log_ret
             self._dsr_A += eta * dA
             self._dsr_B += eta * dB
-            self._dsr_init = True
+            self._dsr_steps += 1
         elif self.reward_mode == "btc_log_dd":
             self._btc_eq_peak = max(self._btc_eq_peak, new_btc_eq)
             drawdown = 1.0 - new_btc_eq / max(self._btc_eq_peak, 1e-12)
@@ -283,7 +297,7 @@ class WeightCryptoEnv(gym.Env):
         # E.16 DSR online estimators / E.17 drawdown peak — reset per episode.
         self._dsr_A = 0.0
         self._dsr_B = 0.0
-        self._dsr_init = False
+        self._dsr_steps = 0
         self._btc_eq_peak = self.btc_eq
 
     def _get_state(self):
