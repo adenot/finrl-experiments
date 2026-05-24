@@ -2274,9 +2274,32 @@ better base signal), not more reward pressure.
 
 _status: dead-end, recorded. E.17 remains champion._
 
+### E.20 — Larger LSTM capacity (h=32, h=64)
+
+E.18's verdict flagged "maybe features failed because h=16 is too small" — so test
+capacity directly on the E.17 winning recipe (λ=0.15, base features). h=32 and
+h=64, 10 seeds, then validate the leader at 20.
+
+| honest crowd vote | BTC | CAGR | DD | Calmar | beat-HODL | trd/yr |
+|---|---|---|---|---|---|---|
+| E.17 h=16 (champion, 20 seeds) | **1.545** | +23.1% | 36.6% | **0.63** | 85% | 1.9 |
+| h=32 (10 seeds) | 1.367 | +16.1% | 36.6% | 0.44 | 80% | 2.9 |
+| h=64 (10 seeds) | 1.631 | +26.3% | 35.5% | 0.74 | 90% | 4.3 |
+| **h=64 (20 seeds, validated)** | 1.458 | +19.8% | 36.6% | 0.54 | **90%** | 2.9 |
+
+**Verdict: NOT promoted.** h=64 looked like a win at 10 seeds (1.631) but the
+**20-seed validation pulled it to 1.458 — below E.17's 1.545**: the 10-seed crowd
+was seed-pool luck. h=64 wins only on per-seed reliability (90% vs 85%); on the
+deployed metric (honest crowd-vote stack) it loses, ties on DD, and trades more.
+h=32 is plainly worse. **h=16 remains the right capacity** — the dataset is too
+short (~48 macro-steps/episode, 2.1yr OOS) for a bigger core to generalise. This
+is also a clean demonstration that **10-seed results must be validated at 20**:
+the honest methodology caught a false positive that would have been promoted on a
+smaller pool. **DO NOT RETRY** larger LSTMs without substantially more data.
+
 ---
 
-## Phase E.16–E.19 — sprint synthesis (research-driven push for 200% low-risk)
+## Phase E.16–E.20 — sprint synthesis (research-driven push for 200% low-risk)
 
 **Mandate (`/goal`):** research FinRL/leaderboards, then run experiments toward
 200% low-risk using multiple pairs, more indicators, and new ideas.
@@ -2289,6 +2312,7 @@ _status: dead-end, recorded. E.17 remains champion._
 | **E.17** | **drawdown-penalty reward (risk-aware reward lit.)** | **1.545 / +23.1% / 36.6% DD / 85%** | **✓ PROMOTED** |
 | E.18 | +features: realized-vol, momentum, SOL cross-asset (AlphaSeek) | 1.283 / 70% | ✗ features hurt |
 | E.19 | threshold drawdown penalty (attack the DD wall) | ≤1.10, or 19.8% DD at a loss | ✗ trade-off wall |
+| E.20 | larger LSTM (h=32, h=64) | h=64 1.458 (20-seed) < 1.545 | ✗ no gain; h=16 right |
 
 **The one durable win:** a BTC-drawdown penalty in the reward (λ=0.15) lifts the
 honest crowd vote from E.14's 1.209 → **1.545 BTC** and cuts max-drawdown
