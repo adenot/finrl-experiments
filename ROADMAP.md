@@ -2043,7 +2043,67 @@ third within noise). Every experiment reports BTC stack **and** Calmar so the
 
 ### E.16 — Differential Sharpe Ratio reward (BTC-numéraire)
 
-_status: running — results below when seeds complete._
+**Verdict: NOT promoted — clear loss.** DSR optimises low-volatility-of-returns,
+which in BTC-numéraire terms steered most seeds *away* from BTC growth.
+
+Recipe: E.14 canonical (RecurrentPPO h=16, Discrete(4), monthly, 4yr WF,
+BTC/ETH/SOL), reward_mode=`dsr`, η=0.04, 10 seeds. Reward bounded after the
+variance-floor/warm-up/clip fix (worst |r|=1.06; value_loss ~5).
+
+| metric | E.16 DSR | E.14 baseline |
+|---|---|---|
+| seeds beating HODL | **2/10 (20%)** | 16/20 (80%) |
+| mean BTC final | **0.704** (below HODL!) | ~1.10–1.20 |
+| top-3 ensemble (9,3,4) | 1.138 BTC / +6.35% / 30.2% DD / Calmar 0.21 | 1.821 / +33% / 35.5% DD |
+| crowd vote (all 10) | **0.890 BTC** (below HODL) / 45.4% DD | 1.209 / 50.7% DD |
+| best single seed (9) | 1.704 / +29% / **28.7% DD** / **Calmar 1.01** | seed 16 ~1.80 |
+
+The one bright spot: seed 9 reached Calmar 1.01 with a 28.7% drawdown — DSR *did*
+compress drawdown for the seeds that learned, confirming the risk half of the
+hypothesis. But it did so by suppressing the volatile-but-BTC-accretive moves the
+policy needs, so 8/10 seeds finished underwater and the ensemble lost to both the
+E.14 ensemble and HODL. Risk-adjusted reward ≠ BTC-growth reward when the
+numéraire return of "do nothing" (hold BTC) is already zero-variance.
+
+**DO NOT RETRY** the plain DSR-on-BTC-eq-returns reward. If revisited, the only
+defensible variant is a *blend* `(1−w)·btc_log + w·DSR` with small w (keep BTC
+growth as the primary objective, DSR as a drawdown regulariser) — but E.17's
+drawdown penalty tests that same "cut DD without killing return" idea more
+directly and is the better-motivated path. An η sweep is **not** worth it: the
+failure is structural (objective mismatch), not a tuning miss.
+
+### E.17 — Drawdown-penalized BTC reward — **PROMISING (best lever found)**
+
+Reward = `btc_log − λ·current_BTC_drawdown` per macro-step (λ=0.3). Same E.14
+canonical recipe, 10 seeds. The drawdown term directly attacks the binding
+constraint (the ~50% crowd-vote DD that makes leverage untenable) — and it works.
+
+| metric | E.17 (λ=0.3) | E.14 baseline | better? |
+|---|---|---|---|
+| top-3 ensemble (sel. 0,3,6) | **1.845 BTC / +34.0% / 27.0% DD / Calmar 1.26 / 6 trd** | 1.821 / +33.2% / 35.5% DD / Calmar 0.93 / 7 trd | ✓ DD, ✓ Calmar, ≈ stack, ✓ trades |
+| crowd vote (all 10, honest) | 1.143 BTC / +6.6% / **36.6% DD** | 1.209 / +9.5% / 50.7% DD | ✓✓ DD (−14pts), ✗ stack (−5%) |
+| seeds beating HODL | 5/10 (50%) | 16/20 (80%) | ✗ |
+| best single seed (0) | **1.972 / +38.3% / 27.0% DD / Calmar 1.42** | seed 16 ~1.80 / ~36% DD | ✓✓ |
+
+Per-seed: the seeds that *learn* now combine strong returns with **compressed
+drawdowns** (top-5 DDs 27–43% vs E.14's 36–58%). Seed 0 (Calmar 1.42) is the best
+risk-adjusted single policy in the project's history.
+
+**Read:** the drawdown penalty trades a little raw return for a large,
+*consistent* drawdown reduction — exactly the "low risk" half of the goal, and
+the precondition for any tenable leverage. On the test-set-selected ensemble it
+weakly satisfies the promotion rule (≥2 of {stack, DD, trades} improve, none
+hurt). On the honest crowd vote it's a clean risk win (DD 36.6 vs 50.7) at a
+small stack cost. Reliability (50% beat-HODL) is the weak spot → addressed by the
+λ-sweep (E.17b/c) and the E.19 diversity/validation-selection work.
+
+#### E.17b/c — λ sweep (find the return↔risk frontier)
+
+_status: training (λ=0.15 lighter, λ=0.5 heavier; 10 seeds each, parallel)._
+Hypothesis: a lighter λ keeps crowd return near E.14's 1.209 while retaining most
+of the DD cut; a heavier λ compresses DD further at a larger return cost. Pick the
+λ on the best Calmar **frontier**, then scale the winner to 20 seeds for
+reliability and re-judge promotion.
 
 ### E.17 — Drawdown-penalized BTC reward
 
