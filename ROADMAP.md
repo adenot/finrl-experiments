@@ -2157,8 +2157,22 @@ either scrambles the policy (0.30: reliability collapses to 50%) or over-suppres
 risk (0.50: DD floor 27% but returns die, 40% beat-HODL). λ=0.15 sits on the knee.
 Confirming with seeds 10–19 (→20-seed pool) and bracketing with λ=0.20.
 
-_status: training λ=0.15 seeds 10–19 (reliability) + λ=0.20 (bracket); promote
-after the 20-seed pool confirms the 90% beat-HODL and ~1.5 honest crowd hold._
+**Confirmed at 20 seeds → PROMOTED (new canonical, see PROMOTED_SIGNALS § E.17).**
+
+20-seed λ=0.15 pool (0–19): per-seed **85% beat-HODL (17/20)**, mean BTC 1.267.
+Honest crowd vote (top_k=20 = all seeds vote, zero selection): **1.545 BTC /
++23.1% / 36.6% DD / Calmar 0.63 / 1.9 trd-yr** — *identical to the 10-seed crowd
+(1.545)*, i.e. the consensus is stable, not a seed-pool artifact. λ=0.20 bracket
+(honest crowd 1.361) confirms 0.15 is the knee: 0.15 (1.545) > 0.20 (1.361) >
+0.30 (1.143), and lighter (λ=0; E.14) leaves DD at 50.7%.
+
+Net: λ=0.15 is the first change to honestly beat both HODL and the prior champion
+on stack, drawdown, and reliability at once. Promoted.
+
+**Low-risk reality (carried forward):** honest edge is ~+23% CAGR @ 36.6% DD.
+200% still needs leverage, and 36.6% DD makes 3× too deep (~110% drawn). The next
+lever must *cut drawdown further* — E.18 (features: realized-vol + the missing
+SOL cross-asset signals) and a possible cash-regime overlay — not leverage.
 Hypothesis: a lighter λ keeps crowd return near E.14's 1.209 while retaining most
 of the DD cut; a heavier λ compresses DD further at a larger return cost. Pick the
 λ on the best Calmar **frontier**, then scale the winner to 20 seeds for

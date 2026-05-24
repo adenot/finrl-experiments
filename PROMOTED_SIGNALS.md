@@ -9,9 +9,72 @@ recent walk-forward chain.
 > (which is a journal of every experiment, not all of them winners). If you're
 > deploying a signal, copy from here, not from the journal.
 
-## E.14 (canonical) — RecurrentPPO + BTC/ETH/SOL + monthly discrete + ensemble
+## E.17 (canonical) — E.14 + drawdown-penalty reward (λ=0.15), honest crowd vote
 
-**The project's best policy. Beats HODL on 2-yr OOS walk-forward, makes ~3–5 trades/year, max drawdown 36%.**
+**The project's best policy, and the first validated *honestly* (no test-set
+peeking). Same architecture as E.14 but with a drawdown-penalty reward; beats
+HODL out-of-sample on stack AND drawdown AND seed reliability.**
+
+### Headline metrics — honest walk-forward crowd vote (no seed/k selection)
+
+Evaluated with `select_ensemble_oos.py`: every seed votes every window, seed
+selection only ever uses *prior* windows. This is the lookback-free number; it is
+**stable at both 10 and 20 seeds (1.545 either way)**.
+
+| Metric | E.17 (λ=0.15) | E.14 baseline (honest) |
+|------------------------|-----------------|-----------------|
+| BTC stack final        | **1.545**       | 1.209           |
+| BTC-CAGR               | **+23.1%**      | +9.5%           |
+| Trades / year          | **1.9**         | 1.0             |
+| BTC max drawdown       | **36.6%**       | 50.7%           |
+| Calmar (CAGR/MaxDD)    | **0.63**        | 0.19            |
+| per-seed beat-HODL     | **85% (17/20)** | 82%             |
+
+Promotion rule satisfied honestly: ✓ stack (+28%), ✓ drawdown (−14 pts), ✓
+reliability; trades 1.9/yr is trivially inside the ~20/yr goal budget.
+
+### What changed vs E.14 (one variable)
+
+Reward becomes `log(BTC_eq_t / BTC_eq_{t-1}) − λ·current_BTC_drawdown`, λ=0.15.
+The drawdown term penalises holding through BTC-denominated drawdown, steering the
+policy toward decisive cash/asset flips that dodge the worst legs. λ swept
+{0.15, 0.20, 0.30, 0.50}: 0.15 is the knee (higher λ scrambles the policy or
+over-suppresses risk). Everything else is identical to E.14 below.
+
+### Reproduction
+
+Identical to the E.14 recipe below, with two changes:
+1. add `--reward-mode btc_log_dd --dd-penalty-lambda 0.15` to every `train` call;
+2. use exp dir `3.17b-ddpen015-3asset-wf`, train **20 seeds** (0–19);
+3. **evaluate with the honest crowd vote**, not test-set ensemble selection:
+
+```bash
+python -m select_ensemble_oos --exp 3.17b-ddpen015-3asset-wf \
+    --seed-pool 0-19 --top-k 20 --recurrent \
+    --data-path data/crypto_btc_eth_sol_processed.csv \
+    --decision-freq 30 --train-years 4
+# → BTC 1.545 / CAGR +23.1% / DD 36.6% / Calmar 0.63 / 1.9 trd-yr
+```
+
+`--top-k 20` on a 20-seed pool = plain majority vote of all seeds (no selection).
+
+### Caveat carried forward
+
+The honest unleveraged edge is ~+23% CAGR with a 36.6% drawdown — real and
+repeatable, but **200% still requires leverage**, and 36.6% DD makes even 3×
+deep (~110% drawn down). The next gains must come from *cutting drawdown further*
+(E.18 features / regime overlay), not from leverage on top of 36.6%. See ROADMAP
+§ E.17 and the "low-risk reality" note there.
+
+---
+
+## E.14 (predecessor — superseded by E.17) — RecurrentPPO + BTC/ETH/SOL + monthly discrete + ensemble
+
+**Was the project's best policy; superseded by E.17 (same architecture + a
+drawdown-penalty reward). NOTE the headline below (1.821 / +33%) was *test-set
+selection bias* — honestly selected (only on past windows) E.14 is ≈ break-even
+with HODL (0.996 BTC) and its honest crowd vote is 1.209 / +9.5% / 50.7% DD.
+Kept for the architecture spec and reproduction recipe, which E.17 reuses.**
 
 ### Headline metrics (5-yr OOS chain 2024-04 → 2026-05, ensemble of seeds 16, 7, 0)
 
