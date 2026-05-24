@@ -1,4 +1,4 @@
-"""Train a PPO agent on BTC/ETH — FinRL-X-style (weight-centric allocator)."""
+"""Train a PPO/SAC/RecurrentPPO agent on BTC/ETH — FinRL-X-style (weight-centric allocator)."""
 
 import argparse
 from pathlib import Path
@@ -6,6 +6,7 @@ from pathlib import Path
 import pandas as pd
 from stable_baselines3 import PPO, SAC
 from stable_baselines3.common.callbacks import EvalCallback
+from sb3_contrib import RecurrentPPO
 
 from finrl_x.env_weight import WeightCryptoEnv
 from shared.data_utils import load_data, df_to_arrays, split_data, INDICATORS
@@ -14,6 +15,11 @@ from shared.walkforward import iter_windows
 
 VERSION = "finrl_x"
 ALGO_CLASSES = {"ppo": PPO, "sac": SAC}
+
+# Model file name used on disk for a given algo + recurrent flag. Backtest must
+# load the same suffix; promoted signals (E.14) use "recurrent_ppo".
+def model_filename(algo: str, recurrent: bool) -> str:
+    return "recurrent_ppo" if recurrent else f"{algo}_btc_eth"
 
 
 def parse_args():
@@ -43,11 +49,35 @@ def parse_args():
                    help="E.8 — years of training data per WF fold. Default 2.")
     p.add_argument("--data-path", type=str, default=None,
                    help="E.10 — override default dataset CSV path (e.g., 3-asset dataset).")
+    p.add_argument("--recurrent", action="store_true",
+                   help="E.13/E.14 — use RecurrentPPO (LSTM policy) instead of PPO. "
+                        "Provides time-series inductive bias. Saves as 'recurrent_ppo.zip' "
+                        "(rather than 'ppo_btc_eth.zip'); backtest must match.")
+    p.add_argument("--lstm-hidden", type=int, default=16,
+                   help="LSTM hidden size for --recurrent. Default 16 (E.14 winner).")
     return p.parse_args()
 
 
-def _build_model(algo: str, env, seed: int, net_arch: list[int] | None = None):
+def _build_model(algo: str, env, seed: int, net_arch: list[int] | None = None,
+                 recurrent: bool = False, lstm_hidden: int = 16):
     policy_kwargs = {"net_arch": net_arch} if net_arch else None
+    if recurrent:
+        # RecurrentPPO is the E.14 winning architecture. LSTM hidden state
+        # carries within-episode regime memory. net_arch=[] = no MLP head
+        # after LSTM, only the LSTM output → action logits.
+        if algo != "ppo":
+            raise SystemExit("--recurrent requires --algo ppo")
+        return RecurrentPPO(
+            "MlpLstmPolicy", env,
+            learning_rate=3e-4, n_steps=2048, batch_size=64, n_epochs=10,
+            gamma=0.99,
+            policy_kwargs={
+                "lstm_hidden_size": lstm_hidden,
+                "n_lstm_layers": 1,
+                "net_arch": net_arch if net_arch is not None else [],
+            },
+            verbose=1, seed=seed,
+        )
     if algo == "sac":
         return SAC(
             "MlpPolicy", env,
@@ -74,7 +104,9 @@ def _train_one_window(train_df: pd.DataFrame, test_df: pd.DataFrame,
                       tag: str, decision_freq: int = 1, algo: str = "ppo",
                       trade_penalty_lambda: float = 0.0,
                       discrete: bool = False,
-                      net_arch: list[int] | None = None) -> None:
+                      net_arch: list[int] | None = None,
+                      recurrent: bool = False,
+                      lstm_hidden: int = 16) -> None:
     train_price, train_tech = df_to_arrays(train_df, INDICATORS)
     test_price, test_tech = df_to_arrays(test_df, INDICATORS)
 
@@ -104,22 +136,30 @@ def _train_one_window(train_df: pd.DataFrame, test_df: pd.DataFrame,
 
     out_dir.mkdir(parents=True, exist_ok=True)
 
-    eval_callback = EvalCallback(
-        eval_env,
-        best_model_save_path=str(out_dir),
-        log_path=str(out_dir / "logs"),
-        eval_freq=10_000,
-        deterministic=True,
-        render=False,
-    )
+    # EvalCallback with RecurrentPPO requires an envelope around eval_env that
+    # carries LSTM state correctly. The default callback does not — skip it for
+    # recurrent runs (we still save the final model below).
+    eval_callback = None
+    if not recurrent:
+        eval_callback = EvalCallback(
+            eval_env,
+            best_model_save_path=str(out_dir),
+            log_path=str(out_dir / "logs"),
+            eval_freq=10_000,
+            deterministic=True,
+            render=False,
+        )
 
-    model = _build_model(algo, train_env, seed, net_arch=net_arch)
+    model = _build_model(algo, train_env, seed, net_arch=net_arch,
+                         recurrent=recurrent, lstm_hidden=lstm_hidden)
 
-    print(f"[FinRL-X] {tag}: algo={algo} training on {train_price.shape[0]} timesteps"
+    algo_tag = f"recurrent_ppo(h={lstm_hidden})" if recurrent else algo
+    print(f"[FinRL-X] {tag}: algo={algo_tag} training on {train_price.shape[0]} timesteps"
           f" (decision_freq={decision_freq}, net_arch={net_arch})...")
     model.learn(total_timesteps=total_timesteps, callback=eval_callback)
-    model.save(str(out_dir / f"{algo}_btc_eth"))
-    print(f"  saved → {out_dir / f'{algo}_btc_eth'}.zip")
+    fname = model_filename(algo, recurrent)
+    model.save(str(out_dir / fname))
+    print(f"  saved → {out_dir / fname}.zip")
 
 
 def train(seed: int = 0, exp: str | None = None,
@@ -129,7 +169,9 @@ def train(seed: int = 0, exp: str | None = None,
           discrete: bool = False,
           net_arch: list[int] | None = None,
           train_years: int = 2,
-          data_path: str | None = None) -> None:
+          data_path: str | None = None,
+          recurrent: bool = False,
+          lstm_hidden: int = 16) -> None:
     if discrete and algo != "ppo":
         raise SystemExit("--discrete requires --algo ppo (SAC does not support discrete actions)")
     df = load_data(data_path) if data_path else load_data()
@@ -144,7 +186,9 @@ def train(seed: int = 0, exp: str | None = None,
                               decision_freq=decision_freq, algo=algo,
                               trade_penalty_lambda=trade_penalty_lambda,
                               discrete=discrete,
-                              net_arch=net_arch)
+                              net_arch=net_arch,
+                              recurrent=recurrent,
+                              lstm_hidden=lstm_hidden)
         return
 
     train_df, test_df = split_data(df)
@@ -154,7 +198,9 @@ def train(seed: int = 0, exp: str | None = None,
                       decision_freq=decision_freq, algo=algo,
                       trade_penalty_lambda=trade_penalty_lambda,
                       discrete=discrete,
-                      net_arch=net_arch)
+                      net_arch=net_arch,
+                      recurrent=recurrent,
+                      lstm_hidden=lstm_hidden)
 
 
 def main():
@@ -169,7 +215,9 @@ def main():
           discrete=args.discrete,
           net_arch=net_arch,
           train_years=args.train_years,
-          data_path=args.data_path)
+          data_path=args.data_path,
+          recurrent=args.recurrent,
+          lstm_hidden=args.lstm_hidden)
 
 
 if __name__ == "__main__":
