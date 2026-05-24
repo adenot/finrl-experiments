@@ -97,7 +97,7 @@ def _select_for_window(w: int, seed_pool: list[int], top_k: int,
 def ensemble_walkforward_oos(seed_pool: list[int], exp: str, top_k: int = 3,
                              train_years: int = 4, data_path: str | None = None,
                              decision_freq: int = 30, recurrent: bool = False,
-                             algo: str = "ppo") -> dict:
+                             algo: str = "ppo", discrete: bool = True) -> dict:
     df = load_data(data_path) if data_path else load_data()
     btc_index = btc_column_index(df)
     per_window_btc = read_per_window_btc(exp, seed_pool)
@@ -131,9 +131,9 @@ def ensemble_walkforward_oos(seed_pool: list[int], exp: str, top_k: int = 3,
                     "tech_scale": tscale, "btc_index": btc_index},
             lookback=1, initial_capital=1_000_000,
             buy_cost_pct=0.001, sell_cost_pct=0.001,
-            decision_freq=decision_freq, discrete=True,
+            decision_freq=decision_freq, discrete=discrete,
         )
-        n_actions = int(env.action_space.n)
+        n_actions = int(env.action_space.n) if discrete else None
         state, _ = env.reset(seed=0)
         lstm_states = [None] * len(models)
         episode_starts = np.ones((1,), dtype=bool) if recurrent else None
@@ -146,12 +146,18 @@ def ensemble_walkforward_oos(seed_pool: list[int], exp: str, top_k: int = 3,
                 a, ls = m.predict(state, state=lstm_states[i],
                                   episode_start=episode_starts,
                                   deterministic=True)
-                actions.append(int(a))
+                actions.append(a)
                 new_states.append(ls)
             if recurrent:
                 lstm_states = new_states
                 episode_starts = np.zeros((1,), dtype=bool)
-            chosen = majority_vote(actions, n_actions)
+            if discrete:
+                chosen = majority_vote([int(a) for a in actions], n_actions)
+            else:
+                # Continuous: average the raw action vectors across seeds; the
+                # env's softmax then maps the consensus to target weights.
+                chosen = np.mean([np.asarray(a, dtype=np.float64).ravel()
+                                  for a in actions], axis=0)
             state, _, done, _, _ = env.step(chosen)
 
         values = list(map(float, env.daily_values))
@@ -210,12 +216,16 @@ def main():
     p.add_argument("--data-path", type=str, default=None)
     p.add_argument("--recurrent", action="store_true")
     p.add_argument("--algo", type=str, default="ppo")
+    p.add_argument("--continuous", action="store_true",
+                   help="Models use the continuous softmax-weight action space "
+                        "(no --discrete at train time). Ensemble averages weight vectors.")
     args = p.parse_args()
 
     seed_pool = _parse_seed_pool(args.seed_pool)
     print(f"OOS walk-forward selection: pool={seed_pool} top_k={args.top_k} exp={args.exp}")
     res = ensemble_walkforward_oos(
         seed_pool, args.exp, top_k=args.top_k, train_years=args.train_years,
+        discrete=not args.continuous,
         data_path=args.data_path, decision_freq=args.decision_freq,
         recurrent=args.recurrent, algo=args.algo,
     )
