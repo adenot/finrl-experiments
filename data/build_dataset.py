@@ -31,7 +31,7 @@ from shared.data_utils import INDICATORS, STOCKSTATS_INDICATORS
 
 
 DATA_DIR = Path("data")
-TICKERS = [("BTC-USD", "BTC"), ("ETH-USD", "ETH")]
+TICKERS = [("BTC-USD", "BTC"), ("ETH-USD", "ETH"), ("SOL-USD", "SOL")]
 
 
 def parse_args():

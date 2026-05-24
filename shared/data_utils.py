@@ -29,7 +29,10 @@ TRAIN_END = "2025-02-11"
 TEST_START = "2025-02-12"
 
 
-def load_data(path: str = "data/crypto_btc_eth_processed.csv") -> pd.DataFrame:
+DEFAULT_DATA_PATH = "data/crypto_btc_eth_processed.csv"
+
+
+def load_data(path: str = DEFAULT_DATA_PATH) -> pd.DataFrame:
     return pd.read_csv(path)
 
 

@@ -191,6 +191,15 @@ def _strategies_wf() -> dict[str, np.ndarray]:
     if x_sac:
         out["FinRL-X N=3 (SAC)"] = _mean_curve(x_sac)
 
+    # Phase E.1 — Monthly cadence SAC (decision_freq=30).
+    v1_mon = _wf_curves(TRAINED / "finrl_v1" / "exp_3.2-sac-monthly-wf")
+    if v1_mon:
+        out["v1 N=30 (SAC monthly)"] = _mean_curve(v1_mon)
+
+    x_mon = _wf_curves(TRAINED / "finrl_x" / "exp_3.2-sac-monthly-wf")
+    if x_mon:
+        out["FinRL-X N=30 (SAC monthly)"] = _mean_curve(x_mon)
+
     mom = _wf_curves(TRAINED / "baselines" / "exp_5.3-mom90-freq7")
     if mom:
         out["Momentum L=90 F=7"] = _mean_curve(mom)

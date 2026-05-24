@@ -37,6 +37,8 @@ class WeightCryptoEnv(gym.Env):
         sell_cost_pct: float = 1e-3,
         reward_scaling: float = 1.0,
         decision_freq: int = 1,
+        trade_penalty_lambda: float = 0.0,
+        discrete: bool = False,
     ):
         super().__init__()
         self.lookback = lookback
@@ -48,6 +50,15 @@ class WeightCryptoEnv(gym.Env):
         # holds the position over the intervening days. decision_freq=1 is
         # the original daily-rebalance behavior.
         self.decision_freq = max(1, int(decision_freq))
+        # E.2 — explicit per-step trade penalty in reward. Subtracts
+        # λ × turnover_fraction from the BTC log-return reward, where
+        # turnover_fraction = total_notional_traded / pre_step_equity.
+        # A full BTC↔ETH swap has turnover_fraction ≈ 2.0.
+        self.trade_penalty_lambda = float(trade_penalty_lambda)
+        # E.4 — discrete 3-state action mode. When True the action space is
+        # Discrete(3): 0=all-BTC, 1=all-non-BTC (ETH for 2-asset), 2=all-cash.
+        # Mechanically enforces decisive signal — no partial rebalances.
+        self.discrete = bool(discrete)
 
         self.price_array = config["price_array"]
         self.tech_array = config["tech_array"]
@@ -70,9 +81,14 @@ class WeightCryptoEnv(gym.Env):
         self.observation_space = spaces.Box(
             low=-np.inf, high=np.inf, shape=(self.state_dim,), dtype=np.float32
         )
-        self.action_space = spaces.Box(
-            low=-1.0, high=1.0, shape=(self.action_dim,), dtype=np.float32
-        )
+        if self.discrete:
+            # N+1 actions: all-in for each asset i ∈ [0, N), plus all-cash.
+            # Action N = cash. For 2 assets this is {0: all-BTC, 1: all-ETH, 2: cash}.
+            self.action_space = spaces.Discrete(self.crypto_num + 1)
+        else:
+            self.action_space = spaces.Box(
+                low=-1.0, high=1.0, shape=(self.action_dim,), dtype=np.float32
+            )
 
         self._reset_state()
 
@@ -155,6 +171,9 @@ class WeightCryptoEnv(gym.Env):
         # Holding BTC ⇒ 0 reward (correct baseline). Holding ETH while ETH > BTC
         # ⇒ positive. Holding cash while BTC drops ⇒ positive.
         reward = float(np.log(max(new_btc_eq, 1e-12) / max(pre_btc_eq, 1e-12)))
+        if self.trade_penalty_lambda > 0.0 and pre_step_equity > 0:
+            turnover_frac = float(delta_notional.sum()) / pre_step_equity
+            reward -= self.trade_penalty_lambda * turnover_frac
         reward *= self.reward_scaling
         self.total_asset = new_value
         self.btc_eq = new_btc_eq
@@ -172,13 +191,24 @@ class WeightCryptoEnv(gym.Env):
         return self._get_state(), reward, done, False, info
 
     # ------------------------------------------------------------------
-    def _action_to_weights(self, action: np.ndarray) -> np.ndarray:
-        """Map raw action ∈ [-1,1]^N to a target asset-weight vector summing to <=1.
+    def _action_to_weights(self, action) -> np.ndarray:
+        """Map raw action to a target asset-weight vector.
 
-        We append a zero logit for cash, softmax the (N+1)-dim vector, then
-        return the first N entries as the asset weights. Cash weight is
-        implicit (1 - sum(asset weights)).
+        Continuous mode: action ∈ [-1,1]^N → softmax with implicit cash logit.
+        Discrete mode (E.4 / E.10): action ∈ {0, 1, …, N} → one-hot target weights.
+            action == i (i < N): all-in asset i.
+            action == N: all-cash (weights all zero).
+        For 2 assets {BTC, ETH} this is {0: all-BTC, 1: all-ETH, 2: cash}.
+        For 3 assets {BTC, ETH, SOL} this is {0: all-BTC, 1: all-ETH, 2: all-SOL, 3: cash}.
         """
+        if self.discrete:
+            a = int(np.asarray(action).item())
+            weights = np.zeros(self.crypto_num, dtype=np.float64)
+            if 0 <= a < self.crypto_num:
+                weights[a] = 1.0
+            # a == self.crypto_num: all weights stay 0 → all cash.
+            return weights
+
         action = np.asarray(action, dtype=np.float64)
         # Scale up the action range so softmax can produce confident allocations.
         # action ∈ [-1, 1] is too peaky around 0 after softmax (uniform-ish);

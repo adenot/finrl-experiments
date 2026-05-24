@@ -29,10 +29,25 @@ def parse_args():
                         "policies for the same env; SAC is off-policy + replay-buffer.")
     p.add_argument("--walkforward", action="store_true",
                    help="Train one model per walk-forward window. Requires --exp.")
+    p.add_argument("--trade-penalty-lambda", type=float, default=0.0,
+                   help="E.2 — penalty added to reward as -λ × turnover_fraction. "
+                        "0 disables (default). λ≈0.02 means a full BTC↔ETH swap "
+                        "(turnover_fraction≈2) costs 0.04 of log-return reward.")
+    p.add_argument("--discrete", action="store_true",
+                   help="E.4 — use Discrete(3) action space {all-BTC, all-ETH, all-cash}. "
+                        "Forces PPO (SAC does not support discrete actions in SB3).")
+    p.add_argument("--net-arch", type=str, default=None,
+                   help="E.7 — policy network hidden layer sizes as comma-separated ints, "
+                        "e.g. '32' or '16,16'. Default uses SB3 MlpPolicy default (2×64).")
+    p.add_argument("--train-years", type=int, default=2,
+                   help="E.8 — years of training data per WF fold. Default 2.")
+    p.add_argument("--data-path", type=str, default=None,
+                   help="E.10 — override default dataset CSV path (e.g., 3-asset dataset).")
     return p.parse_args()
 
 
-def _build_model(algo: str, env, seed: int):
+def _build_model(algo: str, env, seed: int, net_arch: list[int] | None = None):
+    policy_kwargs = {"net_arch": net_arch} if net_arch else None
     if algo == "sac":
         return SAC(
             "MlpPolicy", env,
@@ -43,18 +58,23 @@ def _build_model(algo: str, env, seed: int):
             gamma=0.99,
             train_freq=1,
             gradient_steps=1,
+            policy_kwargs=policy_kwargs,
             verbose=1, seed=seed,
         )
     return PPO(
         "MlpPolicy", env,
         learning_rate=3e-4, n_steps=2048, batch_size=64, n_epochs=10,
-        gamma=0.99, verbose=1, seed=seed,
+        gamma=0.99, policy_kwargs=policy_kwargs,
+        verbose=1, seed=seed,
     )
 
 
 def _train_one_window(train_df: pd.DataFrame, test_df: pd.DataFrame,
                       out_dir: Path, seed: int, total_timesteps: int,
-                      tag: str, decision_freq: int = 1, algo: str = "ppo") -> None:
+                      tag: str, decision_freq: int = 1, algo: str = "ppo",
+                      trade_penalty_lambda: float = 0.0,
+                      discrete: bool = False,
+                      net_arch: list[int] | None = None) -> None:
     train_price, train_tech = df_to_arrays(train_df, INDICATORS)
     test_price, test_tech = df_to_arrays(test_df, INDICATORS)
 
@@ -63,6 +83,8 @@ def _train_one_window(train_df: pd.DataFrame, test_df: pd.DataFrame,
         lookback=1, initial_capital=1_000_000,
         buy_cost_pct=0.001, sell_cost_pct=0.001,
         decision_freq=decision_freq,
+        trade_penalty_lambda=trade_penalty_lambda,
+        discrete=discrete,
     )
     train_env.reset(seed=seed)
 
@@ -75,6 +97,8 @@ def _train_one_window(train_df: pd.DataFrame, test_df: pd.DataFrame,
         lookback=1, initial_capital=1_000_000,
         buy_cost_pct=0.001, sell_cost_pct=0.001,
         decision_freq=decision_freq,
+        trade_penalty_lambda=trade_penalty_lambda,
+        discrete=discrete,
     )
     eval_env.reset(seed=seed)
 
@@ -89,10 +113,10 @@ def _train_one_window(train_df: pd.DataFrame, test_df: pd.DataFrame,
         render=False,
     )
 
-    model = _build_model(algo, train_env, seed)
+    model = _build_model(algo, train_env, seed, net_arch=net_arch)
 
     print(f"[FinRL-X] {tag}: algo={algo} training on {train_price.shape[0]} timesteps"
-          f" (decision_freq={decision_freq})...")
+          f" (decision_freq={decision_freq}, net_arch={net_arch})...")
     model.learn(total_timesteps=total_timesteps, callback=eval_callback)
     model.save(str(out_dir / f"{algo}_btc_eth"))
     print(f"  saved → {out_dir / f'{algo}_btc_eth'}.zip")
@@ -100,33 +124,52 @@ def _train_one_window(train_df: pd.DataFrame, test_df: pd.DataFrame,
 
 def train(seed: int = 0, exp: str | None = None,
           total_timesteps: int = 100_000, walkforward: bool = False,
-          decision_freq: int = 1, algo: str = "ppo") -> None:
-    df = load_data()
+          decision_freq: int = 1, algo: str = "ppo",
+          trade_penalty_lambda: float = 0.0,
+          discrete: bool = False,
+          net_arch: list[int] | None = None,
+          train_years: int = 2,
+          data_path: str | None = None) -> None:
+    if discrete and algo != "ppo":
+        raise SystemExit("--discrete requires --algo ppo (SAC does not support discrete actions)")
+    df = load_data(data_path) if data_path else load_data()
 
     if walkforward:
         if exp is None:
             raise SystemExit("--walkforward requires --exp")
-        for w, (tr, te) in enumerate(iter_windows(df)):
+        for w, (tr, te) in enumerate(iter_windows(df, train_years=train_years)):
             out_dir = run_dir(VERSION, exp=exp, window=w, seed=seed)
             tag = f"exp={exp} window={w} seed={seed}"
             _train_one_window(tr, te, out_dir, seed, total_timesteps, tag,
-                              decision_freq=decision_freq, algo=algo)
+                              decision_freq=decision_freq, algo=algo,
+                              trade_penalty_lambda=trade_penalty_lambda,
+                              discrete=discrete,
+                              net_arch=net_arch)
         return
 
     train_df, test_df = split_data(df)
     out_dir = run_dir(VERSION, exp=exp, seed=seed if exp else None)
     tag = f"exp={exp} seed={seed}" if exp else "baseline"
     _train_one_window(train_df, test_df, out_dir, seed, total_timesteps, tag,
-                      decision_freq=decision_freq, algo=algo)
+                      decision_freq=decision_freq, algo=algo,
+                      trade_penalty_lambda=trade_penalty_lambda,
+                      discrete=discrete,
+                      net_arch=net_arch)
 
 
 def main():
     args = parse_args()
+    net_arch = [int(x) for x in args.net_arch.split(",")] if args.net_arch else None
     train(seed=args.seed, exp=args.exp,
           total_timesteps=args.total_timesteps,
           walkforward=args.walkforward,
           decision_freq=args.decision_freq,
-          algo=args.algo)
+          algo=args.algo,
+          trade_penalty_lambda=args.trade_penalty_lambda,
+          discrete=args.discrete,
+          net_arch=net_arch,
+          train_years=args.train_years,
+          data_path=args.data_path)
 
 
 if __name__ == "__main__":

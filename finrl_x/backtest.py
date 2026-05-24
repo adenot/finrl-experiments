@@ -27,6 +27,12 @@ def parse_args():
                    help="Must match the value used at training time.")
     p.add_argument("--algo", choices=list(ALGO_CLASSES.keys()), default="ppo",
                    help="Must match the value used at training time.")
+    p.add_argument("--discrete", action="store_true",
+                   help="E.4 — match --discrete used at training time.")
+    p.add_argument("--train-years", type=int, default=2,
+                   help="Match the value used at training time.")
+    p.add_argument("--data-path", type=str, default=None,
+                   help="E.10 — override default dataset CSV path.")
     p.add_argument("--walkforward", action="store_true")
     return p.parse_args()
 
@@ -58,7 +64,8 @@ def _curve_metrics(values: list[float] | np.ndarray) -> dict:
 
 def _backtest_one_window(train_df: pd.DataFrame, test_df: pd.DataFrame,
                          out_dir: Path, seed: int,
-                         decision_freq: int = 1, algo: str = "ppo") -> dict:
+                         decision_freq: int = 1, algo: str = "ppo",
+                         discrete: bool = False) -> dict:
     _, train_tech = df_to_arrays(train_df, INDICATORS)
     test_price, test_tech = df_to_arrays(test_df, INDICATORS)
     train_tech_max = np.max(np.abs(train_tech), axis=0)
@@ -69,6 +76,7 @@ def _backtest_one_window(train_df: pd.DataFrame, test_df: pd.DataFrame,
         lookback=1, initial_capital=INITIAL_CAPITAL,
         buy_cost_pct=0.001, sell_cost_pct=0.001,
         decision_freq=decision_freq,
+        discrete=discrete,
     )
 
     model_cls = ALGO_CLASSES[algo]
@@ -158,7 +166,7 @@ def _plot_single(values, target_weights, test_price, out_path: Path) -> None:
 
 
 def _backtest_single(seed: int, exp: str | None, decision_freq: int = 1,
-                     algo: str = "ppo") -> dict:
+                     algo: str = "ppo", discrete: bool = False) -> dict:
     df = load_data()
     train_df, test_df = split_data(df)
     test_price, _ = df_to_arrays(test_df, INDICATORS)
@@ -166,7 +174,8 @@ def _backtest_single(seed: int, exp: str | None, decision_freq: int = 1,
 
     out_dir = run_dir(VERSION, exp=exp, seed=seed if exp else None)
     res = _backtest_one_window(train_df, test_df, out_dir, seed,
-                               decision_freq=decision_freq, algo=algo)
+                               decision_freq=decision_freq, algo=algo,
+                               discrete=discrete)
     res["exp"] = exp
     res["algo"] = algo
 
@@ -183,21 +192,24 @@ def _backtest_single(seed: int, exp: str | None, decision_freq: int = 1,
 
 
 def _backtest_walkforward(seed: int, exp: str, decision_freq: int = 1,
-                          algo: str = "ppo") -> dict:
-    df = load_data()
+                          algo: str = "ppo", discrete: bool = False,
+                          train_years: int = 2,
+                          data_path: str | None = None) -> dict:
+    df = load_data(data_path) if data_path else load_data()
     per_window: list[dict] = []
     chained_curve: list[float] = [INITIAL_CAPITAL]
     chained_btc: list[float] = [1.0]
     last_capital = float(INITIAL_CAPITAL)
     last_btc_stack = 1.0
 
-    for w, (tr, te) in enumerate(iter_windows(df)):
+    for w, (tr, te) in enumerate(iter_windows(df, train_years=train_years)):
         out_dir = run_dir(VERSION, exp=exp, window=w, seed=seed)
         if not (out_dir / f"{algo}_btc_eth.zip").exists():
             print(f"  [warn] window {w} model missing at {out_dir} — skipping window")
             continue
         res = _backtest_one_window(tr, te, out_dir, seed,
-                                   decision_freq=decision_freq, algo=algo)
+                                   decision_freq=decision_freq, algo=algo,
+                                   discrete=discrete)
         res["window"] = w
         save_results(out_dir / "results.json", res)
         per_window.append(res)
@@ -243,18 +255,25 @@ def _backtest_walkforward(seed: int, exp: str, decision_freq: int = 1,
 
 
 def backtest(seed: int = 0, exp: str | None = None, walkforward: bool = False,
-             decision_freq: int = 1, algo: str = "ppo") -> dict:
+             decision_freq: int = 1, algo: str = "ppo",
+             discrete: bool = False, train_years: int = 2,
+             data_path: str | None = None) -> dict:
     if walkforward:
         if exp is None:
             raise SystemExit("--walkforward requires --exp")
-        return _backtest_walkforward(seed, exp, decision_freq=decision_freq, algo=algo)
-    return _backtest_single(seed, exp, decision_freq=decision_freq, algo=algo)
+        return _backtest_walkforward(seed, exp, decision_freq=decision_freq, algo=algo,
+                                     discrete=discrete, train_years=train_years,
+                                     data_path=data_path)
+    return _backtest_single(seed, exp, decision_freq=decision_freq, algo=algo,
+                            discrete=discrete)
 
 
 def main():
     args = parse_args()
     backtest(seed=args.seed, exp=args.exp, walkforward=args.walkforward,
-             decision_freq=args.decision_freq, algo=args.algo)
+             decision_freq=args.decision_freq, algo=args.algo,
+             discrete=args.discrete, train_years=args.train_years,
+             data_path=args.data_path)
 
 
 if __name__ == "__main__":
