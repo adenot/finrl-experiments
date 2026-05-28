@@ -2497,6 +2497,134 @@ liquid alts), much longer history, or a fundamentally different signal source
 (e.g. on-chain / sentiment / cross-market features) — i.e. a new research program,
 not another knob on this one.
 
+---
+
+## Phase E.24 — Hybrid trend-filter overlay (user-directed, 2026-05-28)
+
+**Mandate (`/goal`):** after pulling latest and reviewing the E.16–E.23 frontier,
+the user asked for fresh improvement ideas and picked the **hybrid trend overlay**
+direction: keep the RL agent for *asset selection*, but add a **deterministic
+macro trend filter** for *risk-on/off*. Run a cheap no-RL pre-screen first, then
+layer the gate onto the promoted E.17 ensemble. Compute approved on this box
+(2-vCPU / ~1.8 GB; RecurrentPPO retrain is slow but acceptable).
+
+### Why this is not a repeat of a dead-end
+
+The E.16–E.23 sprint mapped the **pure-RL / reward-shaping** envelope to its edges.
+The two binding constraints it left unsolved:
+1. **Regime fragility (E.21):** E.17's +23% is a 2024–2026 phenomenon; over a
+   2023–2026 chain the same policy falls *below* HODL (0.857 BTC, 59.7% DD).
+2. **36.6% DD floor (E.19):** a reward-shaped drawdown penalty can't push DD lower
+   without killing return, because the penalty taxes *all* volatility, not just
+   the deep legs. Both failures trace to the same root: **the policy can't tell
+   when it's in a bad macro regime and should be flat.**
+
+A *post-policy* trend gate is a different mechanism, untested in this project's
+BTC-numéraire WF framework. It only flattens exposure in confirmed downtrends, so
+it doesn't tax normal volatility (sidesteps the E.19 wall), and a long-horizon
+trend filter would have gone to cash through the 2022/early-2023 bear (attacks the
+E.21 regime fragility). Supporting evidence already on file: the **consensus
+baseline (RL ∩ momentum) shows 12.7% MaxDD / Sharpe 1.08 / 6 trades-yr**
+(`report.md`) — a third of the RL-only 36.6% DD. **DO NOT** confuse this with E.18
+(features) or E.19 (reward penalty): the gate is a deterministic execution-layer
+override, not a learned input or a reward term.
+
+### E.24a — no-RL pre-screen (in progress)
+
+Question: **is a deterministic trend/cash overlay regime-robust in BTC terms**
+(ends > 1.0 BTC with < 36.6% DD) across the *full* 2020–2026 history (which
+includes the 2022 bear E.17 never saw) — and on both the favorable 2024–26 and the
+harder 2023–26 sub-periods? If a *dumb* trend filter already carries the
+regime-robustness the RL lacks, the overlay is worth the retrain; if not,
+reconsider before spending compute.
+
+Script: `prescreen_trend_overlay.py` (root, alongside `analyze_btc.py` /
+`oracle_ceiling.py`). No SB3, no sb3-contrib — runs on the small box in seconds.
+Deterministic strategies, all BTC-numéraire, 20 bps round-trip fees, monthly
+(`freq=30`) cadence to match E.17, spot-only:
+- **HODL_BTC** — reference (BTC-eq ≡ 1.0).
+- **BTC_trend(N)** — hold BTC if BTC close > its N-day SMA, else cash. N∈{100,200}.
+- **Best3_trend(N)** — risk-off to cash if BTC < its N-day SMA; else hold the
+  highest-trailing-return asset of {BTC,ETH,SOL}. The no-RL proxy for idea ①
+  ("RL picks the asset in risk-on; trend filter forces cash in risk-off").
+- **Best3_mom** — best-momentum asset, cash only if all negative (no trend gate),
+  for contrast (isolates the gate's marginal value).
+
+Reported per strategy over {full chain, 2024-04→2026-05, 2023-04→2026-05}:
+BTC final, BTC-CAGR, BTC-MaxDD, trades/yr.
+
+**Verdict: premise FALSIFIED — no deterministic trend/cash overlay is
+regime-robust in BTC-numéraire terms.** Results (BTC final / BTC-MaxDD), freq=30,
+sel-lookback=30, 20 bps; reference E.17 = 1.545/36.6% on 2024–26, 0.857/59.7% on
+2023–26:
+
+| strategy | full 2020–26 | 2024–26 (deployable) | 2023–26 | 2021–22 bear |
+|---|---|---|---|---|
+| HODL_BTC (ref) | 1.000 / 0% | **1.000 / 0%** | **1.000 / 0%** | 1.000 / 0% |
+| Best3_mom (no gate) | 67.2 / 66% | 1.033 / 57% | 2.065 / 66% | 1.394 / 38% |
+| AltRot_else_BTC (BTC-safe) | 10.9 / 74% | 0.346 / 67% | 0.665 / 74% | 0.750 / 39% |
+| BTC_trend SMA100 | 1.559 / 70% | 1.163 / 35% | 0.727 / 57% | 3.025 / 26% |
+| BTC_trend SMA200 | 0.556 / 69% | 0.764 / 44% | 0.539 / 58% | 2.201 / 26% |
+| Best3_trend SMA100 | 18.4 / 80% | 0.476 / 72% | 0.534 / 78% | 2.934 / 26% |
+| Best3_trend SMA200 | 5.21 / 76% | 0.647 / 54% | 0.501 / 68% | 1.800 / 42% |
+| AltRot_trend_BTC SMA100 | 11.5 / 72% | 0.404 / 64% | 0.720 / 72% | 0.968 / 17% |
+| AltRot_trend_BTC SMA200 | 9.19 / 55% | 0.842 / 31% | 0.921 / 53% | 0.816 / 24% |
+
+Findings:
+1. **No overlay beats HODL on BOTH 2024–26 and 2023–26.** Every trend/rotation rule
+   is *below* HODL on at least one of the two deployable chains; most are below on
+   both. The big full-chain numbers (Best3_mom 67×) are entirely the **2021 alt-bull**
+   (SOL/ETH outran BTC), a regime that is gone (Best3_mom 2024–26 ≈ 1.03).
+2. **The only window any trend filter clearly wins is the 2022 BTC bear** (cash
+   trade → 2–3× BTC). That is a single-regime windfall, the opposite of robustness.
+3. On the **deployable 2024–26 window the best deterministic strategy
+   (BTC_trend SMA100, 1.163) is far below E.17 (1.545)** — so the gate component is
+   *worse* than the RL it would gate, and forcing cash on the 2023–26 BTC trend
+   (BTC_trend 0.727 < HODL) would **drag E.17 down, not up**. Layering it on the
+   ensemble cannot rescue the 2023–26 fragility.
+
+**Root cause (the durable insight): in BTC-numéraire, cash is not the safe asset —
+BTC is.** HODL_BTC is 1.0 / 0% DD by construction. Going to cash is a *directional
+short-BTC bet* that only pays in sustained bears; during BTC rallies it shrinks the
+stack. This is the same mechanism that capped E.19: a drawdown penalty that pushes
+the policy toward cash backfires whenever BTC rises. A trend-to-cash overlay is
+therefore structurally misaligned with the BTC-stack objective.
+
+_status: E.24a dead-end — overlay premise falsified. Saved the E.24b retrain.
+Script: `prescreen_trend_overlay.py`. **DO NOT RETRY** deterministic cash/trend
+overlays for BTC-stack growth — cash-timing only pays in BTC bears and is not
+regime-robust._
+
+### E.24b — full overlay on the E.17 ensemble — **CANCELLED (gated on E.24a, which failed)**
+
+Not run. E.24a showed the deterministic gate is worse than E.17 on the deployable
+window and below HODL on 2023–26, so gating the ensemble to cash cannot help. The
+hours of RecurrentPPO retraining were saved by the pre-screen — the reason the
+pre-screen was the right first step.
+
+### E.24c — drop the cash action (BTC-as-safe-asset, Discrete(N) all-invested) — **PROPOSED**
+
+The constructive pivot from E.24a's root-cause insight. If cash is a short-BTC bet
+and BTC is the true safe asset, the **cash slot in the Discrete(N+1) action space
+is a loophole**: the agent "de-risks" into cash, which then underperforms BTC in a
+rally and *creates* the BTC-eq drawdown the λ-penalty is trying to avoid. Remove
+it: action space `Discrete(N)` = {all-BTC, all-ETH, all-SOL}, always invested, no
+cash. The de-risk intent must now express as "hold BTC" (0 BTC-drawdown numéraire)
+rather than cash.
+
+Hypothesis: (a) less regime-fragile — the agent can no longer lose the BTC race by
+sitting in cash through a BTC rally (the exact 2023–26 failure); (b) drawdown
+bounded by alt-vs-BTC underperformance rather than cash-timing error; (c) smaller
+action space helps learning (E.14/E.15 showed Discrete narrower = better). Cost:
+gives up the 2022-bear cash windfall (acceptable — E.24a shows it's not robustly
+timeable). Cheap — one env/action-space change on the promoted E.17 recipe
+(RecurrentPPO h=16, monthly, 4yr WF, reward `btc_log_dd` λ=0.15), 20 seeds,
+honest crowd vote on BOTH the 2024–26 and 2023–26 chains. Needs `pip install
+sb3-contrib` + retrain. Promotion bar: hold ≥ E.17 on 2024–26 while lifting the
+2023–26 chain toward/above HODL (the regime-robustness E.17 lacks).
+
+_status: proposed, awaiting go-ahead._
+
 ## Phase 1 — Reward shaping (USD-numéraire, legacy)
 
 > **Status: superseded by Phase A.1 for the *primary* reward, but 1.2/1.3/1.4 reward-shaping ideas still apply once the numéraire is BTC.** Translate the formulas below to BTC-denominated `log_return` before re-running. Phase A.3 is the BTC-translated version of 1.2.
