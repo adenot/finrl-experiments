@@ -33,6 +33,8 @@ def parse_args():
                    help="Must match the value used at training time.")
     p.add_argument("--discrete", action="store_true",
                    help="E.4 — match --discrete used at training time.")
+    p.add_argument("--no-cash", action="store_true",
+                   help="E.24c — match --no-cash used at training time (Discrete(N), no cash).")
     p.add_argument("--train-years", type=int, default=2,
                    help="Match the value used at training time.")
     p.add_argument("--data-path", type=str, default=None,
@@ -74,7 +76,8 @@ def _backtest_one_window(train_df: pd.DataFrame, test_df: pd.DataFrame,
                          decision_freq: int = 1, algo: str = "ppo",
                          discrete: bool = False,
                          recurrent: bool = False,
-                         btc_index: int = 0) -> dict:
+                         btc_index: int = 0,
+                         no_cash: bool = False) -> dict:
     inds = get_indicators(train_df)
     _, train_tech = df_to_arrays(train_df, inds)
     test_price, test_tech = df_to_arrays(test_df, inds)
@@ -88,6 +91,7 @@ def _backtest_one_window(train_df: pd.DataFrame, test_df: pd.DataFrame,
         buy_cost_pct=0.001, sell_cost_pct=0.001,
         decision_freq=decision_freq,
         discrete=discrete,
+        no_cash=no_cash,
     )
 
     fname = model_filename(algo, recurrent)
@@ -195,7 +199,7 @@ def _plot_single(values, target_weights, test_price, out_path: Path) -> None:
 
 def _backtest_single(seed: int, exp: str | None, decision_freq: int = 1,
                      algo: str = "ppo", discrete: bool = False,
-                     recurrent: bool = False) -> dict:
+                     recurrent: bool = False, no_cash: bool = False) -> dict:
     df = load_data()
     btc_index = btc_column_index(df)
     train_df, test_df = split_data(df)
@@ -206,7 +210,7 @@ def _backtest_single(seed: int, exp: str | None, decision_freq: int = 1,
     res = _backtest_one_window(train_df, test_df, out_dir, seed,
                                decision_freq=decision_freq, algo=algo,
                                discrete=discrete, recurrent=recurrent,
-                               btc_index=btc_index)
+                               btc_index=btc_index, no_cash=no_cash)
     res["exp"] = exp
     res["algo"] = algo
 
@@ -226,7 +230,8 @@ def _backtest_walkforward(seed: int, exp: str, decision_freq: int = 1,
                           algo: str = "ppo", discrete: bool = False,
                           train_years: int = 2,
                           data_path: str | None = None,
-                          recurrent: bool = False) -> dict:
+                          recurrent: bool = False,
+                          no_cash: bool = False) -> dict:
     df = load_data(data_path) if data_path else load_data()
     btc_index = btc_column_index(df)
     per_window: list[dict] = []
@@ -244,7 +249,7 @@ def _backtest_walkforward(seed: int, exp: str, decision_freq: int = 1,
         res = _backtest_one_window(tr, te, out_dir, seed,
                                    decision_freq=decision_freq, algo=algo,
                                    discrete=discrete, recurrent=recurrent,
-                                   btc_index=btc_index)
+                                   btc_index=btc_index, no_cash=no_cash)
         res["window"] = w
         save_results(out_dir / "results.json", res)
         per_window.append(res)
@@ -293,15 +298,16 @@ def backtest(seed: int = 0, exp: str | None = None, walkforward: bool = False,
              decision_freq: int = 1, algo: str = "ppo",
              discrete: bool = False, train_years: int = 2,
              data_path: str | None = None,
-             recurrent: bool = False) -> dict:
+             recurrent: bool = False, no_cash: bool = False) -> dict:
     if walkforward:
         if exp is None:
             raise SystemExit("--walkforward requires --exp")
         return _backtest_walkforward(seed, exp, decision_freq=decision_freq, algo=algo,
                                      discrete=discrete, train_years=train_years,
-                                     data_path=data_path, recurrent=recurrent)
+                                     data_path=data_path, recurrent=recurrent,
+                                     no_cash=no_cash)
     return _backtest_single(seed, exp, decision_freq=decision_freq, algo=algo,
-                            discrete=discrete, recurrent=recurrent)
+                            discrete=discrete, recurrent=recurrent, no_cash=no_cash)
 
 
 def main():
@@ -309,7 +315,8 @@ def main():
     backtest(seed=args.seed, exp=args.exp, walkforward=args.walkforward,
              decision_freq=args.decision_freq, algo=args.algo,
              discrete=args.discrete, train_years=args.train_years,
-             data_path=args.data_path, recurrent=args.recurrent)
+             data_path=args.data_path, recurrent=args.recurrent,
+             no_cash=args.no_cash)
 
 
 if __name__ == "__main__":

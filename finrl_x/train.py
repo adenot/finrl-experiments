@@ -44,6 +44,9 @@ def parse_args():
     p.add_argument("--discrete", action="store_true",
                    help="E.4 — use Discrete(3) action space {all-BTC, all-ETH, all-cash}. "
                         "Forces PPO (SAC does not support discrete actions in SB3).")
+    p.add_argument("--no-cash", action="store_true",
+                   help="E.24c — drop the cash action (discrete only): Discrete(N) over "
+                        "assets, always fully invested. De-risk = hold BTC, not cash.")
     p.add_argument("--net-arch", type=str, default=None,
                    help="E.7 — policy network hidden layer sizes as comma-separated ints, "
                         "e.g. '32' or '16,16'. Default uses SB3 MlpPolicy default (2×64).")
@@ -125,7 +128,8 @@ def _train_one_window(train_df: pd.DataFrame, test_df: pd.DataFrame,
                       reward_mode: str = "btc_log",
                       dsr_eta: float = 0.04,
                       dd_penalty_lambda: float = 0.0,
-                      dd_threshold: float = 0.0) -> None:
+                      dd_threshold: float = 0.0,
+                      no_cash: bool = False) -> None:
     inds = get_indicators(train_df)
     train_price, train_tech = df_to_arrays(train_df, inds)
     test_price, test_tech = df_to_arrays(test_df, inds)
@@ -142,6 +146,7 @@ def _train_one_window(train_df: pd.DataFrame, test_df: pd.DataFrame,
         dsr_eta=dsr_eta,
         dd_penalty_lambda=dd_penalty_lambda,
         dd_threshold=dd_threshold,
+        no_cash=no_cash,
     )
     train_env.reset(seed=seed)
 
@@ -161,6 +166,7 @@ def _train_one_window(train_df: pd.DataFrame, test_df: pd.DataFrame,
         dsr_eta=dsr_eta,
         dd_penalty_lambda=dd_penalty_lambda,
         dd_threshold=dd_threshold,
+        no_cash=no_cash,
     )
     eval_env.reset(seed=seed)
 
@@ -205,7 +211,8 @@ def train(seed: int = 0, exp: str | None = None,
           reward_mode: str = "btc_log",
           dsr_eta: float = 0.04,
           dd_penalty_lambda: float = 0.0,
-          dd_threshold: float = 0.0) -> None:
+          dd_threshold: float = 0.0,
+          no_cash: bool = False) -> None:
     if discrete and algo != "ppo":
         raise SystemExit("--discrete requires --algo ppo (SAC does not support discrete actions)")
     df = load_data(data_path) if data_path else load_data()
@@ -228,7 +235,8 @@ def train(seed: int = 0, exp: str | None = None,
                               reward_mode=reward_mode,
                               dsr_eta=dsr_eta,
                               dd_penalty_lambda=dd_penalty_lambda,
-                              dd_threshold=dd_threshold)
+                              dd_threshold=dd_threshold,
+                              no_cash=no_cash)
         return
 
     train_df, test_df = split_data(df)
@@ -266,7 +274,8 @@ def main():
           reward_mode=args.reward_mode,
           dsr_eta=args.dsr_eta,
           dd_penalty_lambda=args.dd_penalty_lambda,
-          dd_threshold=args.dd_threshold)
+          dd_threshold=args.dd_threshold,
+          no_cash=args.no_cash)
 
 
 if __name__ == "__main__":

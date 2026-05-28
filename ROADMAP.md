@@ -2623,7 +2623,30 @@ honest crowd vote on BOTH the 2024–26 and 2023–26 chains. Needs `pip install
 sb3-contrib` + retrain. Promotion bar: hold ≥ E.17 on 2024–26 while lifting the
 2023–26 chain toward/above HODL (the regime-robustness E.17 lacks).
 
-_status: proposed, awaiting go-ahead._
+**Implementation (landed):** `--no-cash` flag added to env (`Discrete(N)`, no cash
+slot — `_action_to_weights` already one-hots 0..N-1, so the policy is always
+invested), threaded through `finrl_x/train.py`, `finrl_x/backtest.py`, and
+`select_ensemble_oos.py`. `sb3-contrib==2.8.0` installed + added to
+`requirements.txt` (it was missing — a real gap, since the promoted E.14/E.17
+recipe needs RecurrentPPO). Runner: `run_e24c.sh <exp> <train_years> <lo> <hi>`
+trains+backtests each seed sequentially (memory-safe on the 2-vCPU/1.8GB box),
+writing models + per-seed JSON incrementally so a halt leaves completed seeds
+usable. To resume after a halt: re-run with `<lo>` set to the first unfinished seed.
+
+**Reproduction:**
+```bash
+pip install sb3-contrib                       # if not present
+./run_e24c.sh 3.24c-nocash-3asset-wf 4 0 19   # 2024-26 chain, 20 seeds
+./run_e24c.sh 3.24c-nocash-3asset-3yr-wf 3 0 19  # 2023-26 chain, 20 seeds
+# honest crowd vote (no test-set peek):
+python -m select_ensemble_oos --exp 3.24c-nocash-3asset-wf --no-cash \
+    --seed-pool 0-19 --top-k 20 --recurrent \
+    --data-path data/crypto_btc_eth_sol_processed.csv --decision-freq 30 --train-years 4
+```
+
+_status: RUNNING (2026-05-28). Seeds 0–9 on the 4yr/2024–26 chain training in the
+background (screening pass; extend to 0–19 + the 3yr chain if it clears the bar).
+Results table below when complete._
 
 ## Phase 1 — Reward shaping (USD-numéraire, legacy)
 

@@ -43,6 +43,7 @@ class WeightCryptoEnv(gym.Env):
         dsr_eta: float = 0.04,
         dd_penalty_lambda: float = 0.0,
         dd_threshold: float = 0.0,
+        no_cash: bool = False,
     ):
         super().__init__()
         self.lookback = lookback
@@ -63,6 +64,13 @@ class WeightCryptoEnv(gym.Env):
         # Discrete(3): 0=all-BTC, 1=all-non-BTC (ETH for 2-asset), 2=all-cash.
         # Mechanically enforces decisive signal — no partial rebalances.
         self.discrete = bool(discrete)
+        # E.24c — drop the cash action. When True (discrete only) the action
+        # space is Discrete(N) over assets with NO cash slot, so the policy is
+        # always fully invested in one asset. Rationale (E.24a pre-screen): in
+        # BTC-numéraire, cash is a directional short-BTC bet that only pays in
+        # bears; BTC is the true zero-drawdown safe asset. Removing cash forces
+        # the de-risk intent to express as "hold BTC" instead of "hold cash".
+        self.no_cash = bool(no_cash)
         # E.16/E.17 — reward shaping for risk-adjusted BTC growth. All modes
         # keep BTC as the numéraire (returns/log-returns are BTC-equivalent).
         #   "btc_log"     : log(btc_eq_t / btc_eq_{t-1})            (E.14 baseline)
@@ -105,7 +113,9 @@ class WeightCryptoEnv(gym.Env):
         if self.discrete:
             # N+1 actions: all-in for each asset i ∈ [0, N), plus all-cash.
             # Action N = cash. For 2 assets this is {0: all-BTC, 1: all-ETH, 2: cash}.
-            self.action_space = spaces.Discrete(self.crypto_num + 1)
+            # E.24c no_cash: drop the cash slot → Discrete(N), always invested.
+            n_discrete = self.crypto_num if self.no_cash else self.crypto_num + 1
+            self.action_space = spaces.Discrete(n_discrete)
         else:
             self.action_space = spaces.Box(
                 low=-1.0, high=1.0, shape=(self.action_dim,), dtype=np.float32

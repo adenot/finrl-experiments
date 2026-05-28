@@ -97,7 +97,8 @@ def _select_for_window(w: int, seed_pool: list[int], top_k: int,
 def ensemble_walkforward_oos(seed_pool: list[int], exp: str, top_k: int = 3,
                              train_years: int = 4, data_path: str | None = None,
                              decision_freq: int = 30, recurrent: bool = False,
-                             algo: str = "ppo", discrete: bool = True) -> dict:
+                             algo: str = "ppo", discrete: bool = True,
+                             no_cash: bool = False) -> dict:
     df = load_data(data_path) if data_path else load_data()
     btc_index = btc_column_index(df)
     per_window_btc = read_per_window_btc(exp, seed_pool)
@@ -132,6 +133,7 @@ def ensemble_walkforward_oos(seed_pool: list[int], exp: str, top_k: int = 3,
             lookback=1, initial_capital=1_000_000,
             buy_cost_pct=0.001, sell_cost_pct=0.001,
             decision_freq=decision_freq, discrete=discrete,
+            no_cash=no_cash,
         )
         n_actions = int(env.action_space.n) if discrete else None
         state, _ = env.reset(seed=0)
@@ -219,6 +221,8 @@ def main():
     p.add_argument("--continuous", action="store_true",
                    help="Models use the continuous softmax-weight action space "
                         "(no --discrete at train time). Ensemble averages weight vectors.")
+    p.add_argument("--no-cash", action="store_true",
+                   help="E.24c — models trained with --no-cash (Discrete(N), no cash slot).")
     args = p.parse_args()
 
     seed_pool = _parse_seed_pool(args.seed_pool)
@@ -227,7 +231,7 @@ def main():
         seed_pool, args.exp, top_k=args.top_k, train_years=args.train_years,
         discrete=not args.continuous,
         data_path=args.data_path, decision_freq=args.decision_freq,
-        recurrent=args.recurrent, algo=args.algo,
+        recurrent=args.recurrent, algo=args.algo, no_cash=args.no_cash,
     )
     dd = res["btc_max_drawdown"]; c = res["btc_cagr"]
     calmar = c / dd if dd > 1e-9 else float("nan")
