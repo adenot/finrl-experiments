@@ -2684,7 +2684,63 @@ HODL. **DO NOT RETRY** drawdown-reduction via action-space surgery or overlays.
 
 _3yr/2023–26 regime-robustness run: not launched — the 2024–26 loss + mechanism
 make a 2023–26 win near-certain to fail (the agent can't beat HODL even on the
-favorable chain). Awaiting user call on whether to confirm directly._
+favorable chain). User opted to pivot to a new signal source (E.25) instead._
+
+---
+
+## Phase E.25 — New signal source: cross-market MACRO regime (user-directed, 2026-05-29)
+
+**Mandate (`/goal`):** after E.24 confirmed the within-envelope frontier is mapped
+(E.16–E.24: reward, features, capacity, universe, action-space, overlays all tried;
+E.17 is the best and its 36.6% DD is structural), the user chose the one remaining
+lever with real upside — a **genuinely orthogonal signal source** the crypto price
+history can't contain. This is the start of the "new research program" the E.16–E.23
+synthesis named.
+
+**Wave 1 = cross-market macro**, chosen over on-chain/sentiment because it (a)
+directly attacks the binding constraint — **regime fragility**: the agent has no
+view of the macro risk-on/off regime, so it can't tell when to favour BTC over
+high-beta ETH/SOL (which crash harder vs BTC in risk-off); (b) is free + has full
+2020–2026 daily history (yfinance), runnable on this box now; (c) on-chain's
+high-signal metrics (MVRV/funding/netflows) are paywalled, basic ones (tx/hashrate)
+are weak; sentiment (Fear&Greed) is a cheap **wave 2**.
+
+**Hypothesis / mechanism:** macro risk features let the agent time BTC-vs-alt
+rotation — hold BTC (the safe numéraire) when macro is risk-off, rotate to alts when
+risk-on — which should improve *both* the stack and regime-robustness (the exact
+2023–26 failure was riding alts/cash down in an earlier macro regime).
+
+**Method (one clean variable vs E.17).** Augment — don't rebuild — the committed
+3-asset CSV with 3 macro columns (crypto features stay byte-identical; max drift
+3.6e-12 = CSV float round-trip, ablation is clean). Minimal, orthogonal,
+stationary-friendly set (E.18 lesson — no blanket dumps), broadcast onto every
+ticker row per date like `eth_btc_log`:
+- `qqq_mom_30` — 30d log-return of QQQ (Nasdaq-100): macro risk momentum
+- `dxy_mom_30` — 30d log-return of DXY (US dollar): risk-off proxy
+- `vix_lvl`    — VIX close: fear/volatility regime gauge
+
+Builder: `data/add_macro_features.py` → `data/crypto_btc_eth_sol_macro_processed.csv`
+(no look-ahead: macro reindexed to a daily calendar + ffill, trailing 30d momentum).
+`MACRO_INDICATORS` added to `data_utils` so `get_indicators` self-describes (base
+CSV → 12 feats unchanged; macro CSV → 15). State 40→49 dims, action `Discrete(4)`
+(WITH cash — testing whether macro helps the *champion* E.17, not E.24c).
+
+Otherwise identical to E.17: RecurrentPPO h=16, Discrete(4), monthly, 4yr WF,
+reward `btc_log_dd` λ=0.15, honest crowd vote. Screen at 10 seeds vs E.17's 1.545
+(2024–26); if it holds/improves, validate at 20 + run the 3yr/2023–26 chain (the
+regime-robustness test this whole wave targets).
+
+**Reproduction:**
+```bash
+pip install yfinance sb3-contrib
+python -m data.add_macro_features      # builds the macro CSV
+./run_e25.sh 3.25-macro-3asset-wf 4 0 9   # (runner = run_e24c.sh with cash + macro CSV)
+python -m select_ensemble_oos --exp 3.25-macro-3asset-wf --seed-pool 0-9 --top-k 10 \
+    --recurrent --data-path data/crypto_btc_eth_sol_macro_processed.csv \
+    --decision-freq 30 --train-years 4
+```
+
+_status: dataset built + verified, smoke-testing the 49-dim state; 10-seed run next._
 
 ## Phase 1 — Reward shaping (USD-numéraire, legacy)
 

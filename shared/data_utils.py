@@ -35,7 +35,21 @@ INDICATORS = STOCKSTATS_INDICATORS + PHASE_B_INDICATORS
 #                     which the 3-asset universe was previously missing)
 #   sol_btc_mom_30  — cross-asset 30-day momentum of sol_btc_log
 EXT_EXTRA_INDICATORS = ["vol_30", "ret_14", "sol_btc_log", "sol_btc_mom_30"]
-EXT_INDICATORS = INDICATORS + EXT_EXTRA_INDICATORS
+
+# Phase E.25 (added 2026-05-29) — cross-market MACRO regime features, built by
+# data/add_macro_features.py and broadcast onto every ticker row per date (like
+# eth_btc_log). Only present in the *macro* dataset
+# (crypto_btc_eth_sol_macro_processed.csv); base/ext CSVs never carry them, so
+# get_indicators() falls back to their own feature sets. Genuinely orthogonal to
+# crypto price history — the first "new signal source" wave.
+#   qqq_mom_30  — 30d log-return of QQQ (Nasdaq-100): macro risk momentum
+#   dxy_mom_30  — 30d log-return of DXY (US dollar): risk-off proxy
+#   vix_lvl     — VIX close: fear/volatility regime gauge
+MACRO_INDICATORS = ["qqq_mom_30", "dxy_mom_30", "vix_lvl"]
+
+# Superset, fixed order. get_indicators() returns the subset present in a given
+# df, so the column→state-index mapping stays stable per dataset.
+EXT_INDICATORS = INDICATORS + EXT_EXTRA_INDICATORS + MACRO_INDICATORS
 
 
 def get_indicators(df: pd.DataFrame) -> list[str]:
