@@ -2767,8 +2767,38 @@ E.19/E.24 finding that DD is structural). Trades 3.3/yr, trivially inside budget
    help most on the longer chain (contains the 2022–23 macro risk-off QQQ/DXY/VIX
    flag). This separates "real upside" from "another 2024–26 flatterer."
 
-_status: 4yr/10-seed promising (1.638 > E.17 1.545). Launching the decisive
-3yr/2023–26 chain next; 20-seed validation to follow if it holds._
+**Verdict: NOT promoted — macro is another 2024–26 flatterer; it WORSENS
+regime-robustness.** The decisive 3yr/2023–26 chain (10 seeds, honest crowd vote):
+
+| chain | E.17 (12 feat) | E.25 macro (15 feat) |
+|---|---|---|
+| 2024–26 (favorable) | 1.545 | **1.638** ✓ |
+| **2023–26 (regime test)** | **0.857** | **0.490** ✗✗ (−20.7% CAGR, 66.9% DD) |
+
+3yr per-seed (BTC/DD): 0.695/66.9, 0.463/62.7, **1.473/40.6**, 0.580/72.4,
+0.348/69.8, **1.654/32.0**, 0.263/78.9, 0.541/62.7, 0.503/74.0, 0.229/80.1 —
+only 2/10 beat HODL, mean ≈ 0.685. The killer window 4 (btc_mult 0.646, the same
+earlier-regime leg that broke E.17 in E.21) is untouched by macro.
+
+**The textbook overfitting signature: better in-distribution (2024–26: 1.545→1.638),
+worse out-of-distribution (2023–26: 0.857→0.490).** Apples-to-apples at the same
+3yr train, macro makes regime-robustness *worse*, not better. Even genuinely
+orthogonal signal adds fitting burden the short chain (7 windows, ~3yr) can't
+support — compounded because the crypto↔macro correlation is *itself*
+regime-dependent (tight in the 2022 crash, decoupled in 2024), so a learned
+macro→crypto mapping doesn't transfer across regimes.
+
+**The durable meta-finding (across E.18 + E.25): the regime-fragility is a
+DATA-SCARCITY problem, not a missing-signal problem.** Adding features — redundant
+(E.18) or orthogonal (E.25) — improves the favorable chain and degrades the long
+chain. More signal can't substitute for more (regime-diverse) history. This
+confirms, from the feature side, the E.16–E.23 synthesis's "much longer history"
+lever. **DO NOT RETRY** feature additions as a route to regime-robustness on this
+~3yr chain; the 20-seed 4yr validation was skipped (a non-robust 2024–26 win isn't
+worth confirming). Wave 2 (Fear&Greed sentiment) would almost certainly repeat this.
+
+_status: dead-end for regime-robustness, recorded. E.17 remains the champion on
+2024–26; nothing yet is multi-year robust. Macro CSV + builder kept for audit._
 
 ## Phase 1 — Reward shaping (USD-numéraire, legacy)
 
