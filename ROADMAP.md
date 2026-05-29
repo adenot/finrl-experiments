@@ -2740,7 +2740,10 @@ python -m select_ensemble_oos --exp 3.25-macro-3asset-wf --seed-pool 0-9 --top-k
     --decision-freq 30 --train-years 4
 ```
 
-_status: dataset built + verified, smoke-testing the 49-dim state; 10-seed run next._
+_status: RUNNING (2026-05-29). Dataset built + verified (clean ablation), pipeline
+smoke-tested on the 49-dim state. Seeds 0–9 on the 4yr/2024–26 chain
+(exp `3.25-macro-3asset-wf`) training in the background (~3h). Results table below
+when complete; if it holds/improves vs E.17 1.545, extend to 20 seeds + 3yr chain._
 
 ## Phase 1 — Reward shaping (USD-numéraire, legacy)
 
