@@ -2648,6 +2648,44 @@ _status: RUNNING (2026-05-28). Seeds 0–9 on the 4yr/2024–26 chain training i
 background (screening pass; extend to 0–19 + the 3yr chain if it clears the bar).
 Results table below when complete._
 
+**Live notes:** ~18 min/seed on this 2-vCPU/1.8GB box (5 WF windows × 15k steps;
+backtest ~25s). So 10 seeds ≈ 3h, 20 ≈ 6h per chain.
+
+**Verdict (4yr/2024–26 chain, 10 seeds): NOT promoted — clear loss.** Honest crowd
+vote (no test-set peek, top_k=10):
+
+| | honest crowd BTC | CAGR | DD | beat-HODL | trd/yr |
+|---|---|---|---|---|---|
+| E.17 (with cash) | **1.545** | +23.1% | 36.6% | 85% | 1.9 |
+| **E.24c (drop-cash)** | **0.838** | −8.1% | **30.6%** | **10% (1/10)** | 4.3 |
+
+Per-seed (BTC / DD): 0.948/26.4, 0.982/27.0, 0.999/26.4, 0.795/29.2, **1.134/26.4**
+(seed 4, only one > HODL), 0.817/34.3, 0.886/26.5, 0.967/**19.8**, 0.980/26.4,
+0.771/28.7. Mean ≈ 0.91, 1/10 beat HODL (vs E.17's 85%).
+
+**The hypothesis was half-right: dropping cash DID compress drawdown** (crowd 30.6%
+vs 36.6%; seed 7 hit 19.8%) — confirming "no cash ⇒ always invested ⇒ bounded
+BTC-relative drawdown." **But it killed the stack** (0.838 < HODL). The per-window
+trace shows the policy slightly *underperforming BTC every window* (mult
+1.007/0.964/0.924/0.936/0.998): forced to always hold an asset it makes small
+net-losing alt bets and can no longer make the decisive cash flips that were
+E.17's whole edge. This is **the same return/risk wall as E.19, reached from the
+opposite direction**: you can cut drawdown, but only by giving up the return that
+beats HODL.
+
+**Triangulated structural finding (the durable takeaway across E.19 + E.24a +
+E.24c):** the 36.6% drawdown is **not removable risk — it is the price of the
+return** on this universe. Three independent attacks now cut DD and all three drop
+the stack to ≈HODL or below: reward DD-penalty (E.19 → 19.8% DD @ 0.936),
+deterministic cash overlay (E.24a → below HODL on both deployable chains), and
+removing the cash action (E.24c → 30.6% DD @ 0.838). E.17 (+23% @ 36.6% on
+2024–26) sits on the efficient frontier; lower DD is only buyable by going below
+HODL. **DO NOT RETRY** drawdown-reduction via action-space surgery or overlays.
+
+_3yr/2023–26 regime-robustness run: not launched — the 2024–26 loss + mechanism
+make a 2023–26 win near-certain to fail (the agent can't beat HODL even on the
+favorable chain). Awaiting user call on whether to confirm directly._
+
 ## Phase 1 — Reward shaping (USD-numéraire, legacy)
 
 > **Status: superseded by Phase A.1 for the *primary* reward, but 1.2/1.3/1.4 reward-shaping ideas still apply once the numéraire is BTC.** Translate the formulas below to BTC-denominated `log_return` before re-running. Phase A.3 is the BTC-translated version of 1.2.
