@@ -2740,10 +2740,35 @@ python -m select_ensemble_oos --exp 3.25-macro-3asset-wf --seed-pool 0-9 --top-k
     --decision-freq 30 --train-years 4
 ```
 
-_status: RUNNING (2026-05-29). Dataset built + verified (clean ablation), pipeline
-smoke-tested on the 49-dim state. Seeds 0–9 on the 4yr/2024–26 chain
-(exp `3.25-macro-3asset-wf`) training in the background (~3h). Results table below
-when complete; if it holds/improves vs E.17 1.545, extend to 20 seeds + 3yr chain._
+**Result (4yr/2024–26 chain, 10 seeds): PROMISING — first feature addition to help,
+and the first new-signal-source win.** Honest crowd vote (no test-set peek, top_k=10):
+
+| | honest crowd BTC | CAGR | DD | Calmar | beat-HODL | trd/yr |
+|---|---|---|---|---|---|---|
+| E.17 (12 feat) | 1.545 | +23.1% | 36.6% | 0.63 | 85% | 1.9 |
+| **E.25 macro (15 feat)** | **1.638** | **+26.6%** | 36.6% | **0.727** | **90% (9/10)** | 3.3 |
+
+Per-seed (BTC / DD): 1.032/50.7, 1.259/32.8, 1.490/38.1, 0.962/36.6, **1.787/36.6**,
+1.341/50.7, 1.191/50.7, **1.542**/36.6, 1.487/50.7, **1.663**/36.6. Mean ≈ 1.375
+(vs E.17's ~1.27), 9/10 beat HODL.
+
+**Macro features HELPED** — stack 1.545→1.638 (+6%), CAGR +3.5pts, Calmar 0.63→0.73,
+reliability 85→90%. This is the **opposite of E.18** (where 4 crypto-derived features
+diluted 1.545→1.283): the difference is that macro is *genuinely orthogonal* — QQQ/
+DXY/VIX carry regime information the crypto price history can't. The **36.6% DD floor
+is unchanged** (macro improved return/timing, not risk — consistent with the
+E.19/E.24 finding that DD is structural). Trades 3.3/yr, trivially inside budget.
+
+**NOT yet promoted — two gates remain, both decisive:**
+1. **Validate at 20 seeds.** E.20 caught a false positive here exactly (h=64: 1.631@10
+   → 1.458@20). The +6% could be 10-seed luck.
+2. **3yr/2023–26 regime-robustness chain — the real test.** Macro was chosen *for*
+   regime-robustness; E.17 falls to 0.857 there. If macro encodes regime it should
+   help most on the longer chain (contains the 2022–23 macro risk-off QQQ/DXY/VIX
+   flag). This separates "real upside" from "another 2024–26 flatterer."
+
+_status: 4yr/10-seed promising (1.638 > E.17 1.545). Launching the decisive
+3yr/2023–26 chain next; 20-seed validation to follow if it holds._
 
 ## Phase 1 — Reward shaping (USD-numéraire, legacy)
 
