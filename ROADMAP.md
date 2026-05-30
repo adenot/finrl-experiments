@@ -2934,11 +2934,38 @@ trains on *real* data spanning both the alt-bull and alt-crash, so it may not be
 alt-tilted. **If E.27 holds 2024–26 (≥~1.4) while keeping 1.616 on 2023–26, expanding
 -window alone is the first SINGLE-policy regime-robust result — stronger than a blend.**
 
-_status: 2023–26 WIN (1.616, 8/10). RUNNING the decisive 2024–26 4yr-expanding chain
-(exp `3.27-expand-3asset-wf`, 10 seeds) to test single-policy regime-robustness vs
-E.17's 1.545. Eval: `select_ensemble_oos --exp 3.27-expand-3asset-wf --expanding
---seed-pool 0-9 --top-k 10 --recurrent --data-path data/crypto_btc_eth_sol_processed.csv
---decision-freq 30 --train-years 4`._
+#### Results — E.27 on the 2024–26 favorable chain (10 seeds, 4yr expanding) — the decisive gate
+
+**Verdict: NOT single-policy robust — expanding-window COLLAPSES on 2024–26, the same
+mirror-image alt-tilt as E.28.** Honest crowd vote:
+
+| chain | E.17 (champion) | E.28 bootstrap | E.27 expanding |
+|---|---|---|---|
+| 2024–26 (BTC dominates) | **1.545** | 0.669 ✗ | **0.865** ✗ |
+| 2023–26 (alts rip) | 0.857 | 2.423 ✓ | 1.616 ✓ |
+
+2024–26 per-seed (BTC): 0.495, 0.533, 0.755, 1.021, 1.162, 1.144, 0.873, 0.477,
+0.628, 0.712 — only 3/10 beat HODL, mean ≈ 0.78; killer window 2 (BTC-dominant leg)
+crowd 0.765.
+
+**The durable finding: BOTH "more data" levers produce the SAME mirror-image alt-tilt.**
+Expanding-window (more *real* history, E.27) and block-bootstrap (more *synthetic*
+regime-diverse data, E.28) independently land on alt-aggressive policies that win the
+alt-heavy 2023–26 chain and lose the BTC-dominant 2024–26 chain. So "fix the
+data-scarcity" does **not** yield a single-policy both-chains winner — it flips the
+tilt from E.17's BTC-defensive to alt-aggressive. **The E.31 blend (hold both tilts)
+remains the only route to both chains.**
+
+**Useful for the blend (E.31): E.27 is a MILDER alt sleeve than E.28** — 2024–26
+0.865 vs 0.669 (less catastrophic on the BTC chain), and 2023–26-without-the-SOL-window
+≈0.91 vs 0.77 (less single-window-dependent). A blend using E.27 as the alt sleeve may
+be better balanced (lower BTC-chain downside) than the E.17+E.28 blend, at a lower
+2023–26 peak. Flagged for whoever carries the blend work; not pursued here.
+
+_status: E.27 line COMPLETE. Expanding-window = mirror-image alt-tilt (wins 2023–26
+1.616, loses 2024–26 0.865), confirming the data-scarcity→alt-tilt structure from a
+2nd independent mechanism. Not single-policy robust. Paused here per user direction;
+3rd-regime gate (2021–22) left to the parallel blend track._
 
 ---
 
