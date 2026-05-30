@@ -2907,10 +2907,38 @@ python -m select_ensemble_oos --exp 3.27-expand-3asset-3yr-wf --expanding \
     --data-path data/crypto_btc_eth_sol_processed.csv --decision-freq 30 --train-years 3
 ```
 
-_status: RUNNING (2026-05-30). `--expanding` implemented, schedule verified,
-smoke-tested. Seeds 0–9 on the 2023–26 schedule (exp `3.27-expand-3asset-3yr-wf`)
-in background (~5h — folds train on up to 6yr). vs E.26 fixed-3yr 0.751 / E.17 ref
-0.857 / HODL 1.0. Decisive test of the data-scarcity finding. Results below._
+**Result (2023–26 chain, 10 seeds): expanding-window BEATS HODL — second independent
+confirmation of the data-scarcity thesis.** Honest crowd vote (top_k=10):
+
+| 2023–26 chain | crowd BTC | CAGR | DD | beat-HODL | mechanism |
+|---|---|---|---|---|---|
+| E.17/E.21 fixed-3yr | 0.857 | −4.9% | 59.7% | 2/10 | single ordering (baseline) |
+| E.26 entropy | 0.751 | −8.9% | 61.5% | 2/10 | regularization (failed) |
+| **E.27 expanding-window** | **1.616** | **+16.8%** | 57.9% | **8/10** | more *real* data |
+| E.28 block-bootstrap | 2.423 | +33.2% | 32.0% | 9/10 | more *synthetic* data |
+
+E.27 per-seed (BTC): 1.42, 1.64, 0.55, **2.51**, 1.09, 1.96, 1.38, 1.17, 0.46, 1.63
+(8/10 > HODL, mean ≈ 1.38). Window 4 (the killer) softened 0.646 → 0.765.
+
+**The key finding: TWO independent "more data" levers (expanding-window E.27 on real
+data, block-bootstrap E.28 on synthetic) both crack the 2023–26 barrier, while the
+regularization lever (E.26) did not.** This pins the cause precisely: the 2023–26
+fragility is **data scarcity / single-ordering overfit**, not generic overfitting.
+The data-scarcity thesis (E.18/E.25/E.26 line) is confirmed from two angles. Nuance:
+expanding-window lifts the *stack* but keeps the high ~58% DD (E.28's bootstrap also
+compresses variance → 32% DD), so bootstrap is the stronger of the two on this chain.
+
+**Decisive next test (launched): does expanding-window HOLD the 2024–26 favorable
+chain?** E.28 collapsed there (0.669 → needed the E.31 blend). But expanding-window
+trains on *real* data spanning both the alt-bull and alt-crash, so it may not be
+alt-tilted. **If E.27 holds 2024–26 (≥~1.4) while keeping 1.616 on 2023–26, expanding
+-window alone is the first SINGLE-policy regime-robust result — stronger than a blend.**
+
+_status: 2023–26 WIN (1.616, 8/10). RUNNING the decisive 2024–26 4yr-expanding chain
+(exp `3.27-expand-3asset-wf`, 10 seeds) to test single-policy regime-robustness vs
+E.17's 1.545. Eval: `select_ensemble_oos --exp 3.27-expand-3asset-wf --expanding
+--seed-pool 0-9 --top-k 10 --recurrent --data-path data/crypto_btc_eth_sol_processed.csv
+--decision-freq 30 --train-years 4`._
 
 ---
 
