@@ -3218,11 +3218,44 @@ or accrued forward data) where the blend beats HODL *without* relying on one alt
 window. Until then E.17 remains the canonical single-policy signal; E.31 is documented here as
 the leading research direction, not promoted.
 
-_status: NOT promoted — per-window hedge is uncorrelated (corr ≈ 0), not anti-correlated; the
-both-chains win leans on E.28's single SOL megarally window. Real diversification of tail risk
-is present (worst-chain P-lose 31%), but 2 regimes + one load-bearing window is too thin to
-ship. `blend_test.py` / `ensemble_blend.py` / `blend_perwindow.py` kept. Gate: confirm on a 3rd
-bear-inclusive regime chain._
+#### 3rd-regime confirmation (2022-bear-inclusive chain, 2026-05-30) — **FAILS decisively; E.31 closed**
+
+Retrained both banks on a **2yr-train walk-forward** (test 2022-04→2026-05, 9 windows; w0=LUNA
+crash, w1=FTX — the 2022 bear neither prior chain tested), 10 seeds each, and re-ran the blend.
+Honest crowd vote on the 2022–26 chain:
+
+| 2022–26 (incl. 2022 bear) | crowd BTC final | CAGR | MaxDD |
+|---|---|---|---|
+| E.17-2yr (BTC-defensive) | **0.531** | −14.4% | 73% |
+| E.28-2yr (alt-aggressive) | **0.085** | −45.4% | 93% |
+| Blend 50/50 | **0.242** | — | — |
+| Blend 60/40 | **0.289** | — | — |
+
+**Both sleeves crater; the blend ≈ 0.24–0.29, a ~71–76% loss of the BTC stack vs HODL.** As
+predicted, in BTC-numéraire the 2022 bear was *cash > BTC > alts* (SOL −92% in USD ≫ BTC),
+so E.28's alt-tilt was catastrophic (0.085, one seed kept just 4.7% of the stack), and even
+E.17's cash/DD-discipline only reached 0.531 — it entered the bear long alts (its early folds
+trained on the 2020–21 alt-bull) and bled BTC. The blend cannot rescue two losing sleeves.
+
+**This confirms the earlier two-chain "robustness" was a post-2022 artifact** — both the 2024–26
+and 2023–26 test chains live entirely in the alt-friendly/BTC-bull post-bear era. Add one genuine
+bear and the whole construction collapses, exactly as the EVAL noise band warned (a result that
+can't be told from HODL given ~5–7 windows, leaning on a single SOL window, did not survive a
+harder regime).
+
+**Verdict: E.31 NOT promoted — closed.** The triangulation is now complete from every direction
+(E.16–E.28 single-policy, E.31 blend): **no static-policy allocator on BTC/ETH/SOL beats HODL
+across a 2022-inclusive multi-year chain.** The 2022 alt-crash-vs-BTC leg is unlearnable without
+foresight, and any alt exposure is destroyed in BTC terms. E.17 stays the best *2024–26 tactical*
+signal (explicitly regime-specific, per PROMOTED_SIGNALS caveat 1), not an all-weather engine.
+The only unexhausted lever remains the E.16–E.23 synthesis one: **materially more regime-diverse
+history** (accrues with time), not another method on this data.
+
+_status: CLOSED — 3rd-regime (2022-incl.) confirmation failed: blend 0.24–0.29 ≪ HODL, both
+sleeves crater (E.17 0.53, E.28 0.085). The 2-chain win was a post-2022 artifact. `blend_test.py`
+/ `ensemble_blend.py` / `blend_perwindow.py` kept as journal. E.17 remains canonical 2024–26
+signal; nothing is multi-year robust. **DO NOT RETRY** static-policy blends/ensembles as a
+regime-robustness fix on BTC/ETH/SOL — the 2022 bear breaks them._
 
 ---
 
