@@ -72,22 +72,30 @@ def parse_args():
     p.add_argument("--dd-threshold", type=float, default=0.0,
                    help="E.19 — only penalise drawdown beyond this fraction (e.g. 0.15). "
                         "0 = penalise all DD (E.17 behavior).")
+    p.add_argument("--ent-coef", type=float, default=0.0,
+                   help="E.26 — PPO/RecurrentPPO entropy coefficient. >0 regularises "
+                        "the policy against overfitting the training regime. 0 = E.17.")
     return p.parse_args()
 
 
 def _build_model(algo: str, env, seed: int, net_arch: list[int] | None = None,
-                 recurrent: bool = False, lstm_hidden: int = 16):
+                 recurrent: bool = False, lstm_hidden: int = 16,
+                 ent_coef: float = 0.0):
     policy_kwargs = {"net_arch": net_arch} if net_arch else None
     if recurrent:
         # RecurrentPPO is the E.14 winning architecture. LSTM hidden state
         # carries within-episode regime memory. net_arch=[] = no MLP head
         # after LSTM, only the LSTM output → action logits.
+        # E.26 — ent_coef>0 adds an entropy bonus to the loss, keeping the policy
+        # stochastic/exploratory. Standard RL regularizer against overfitting the
+        # training regime (and it damps across-seed variance — the failure mode of
+        # the 3yr/2023–26 crowd vote). Default 0.0 reproduces E.17 exactly.
         if algo != "ppo":
             raise SystemExit("--recurrent requires --algo ppo")
         return RecurrentPPO(
             "MlpLstmPolicy", env,
             learning_rate=3e-4, n_steps=2048, batch_size=64, n_epochs=10,
-            gamma=0.99,
+            gamma=0.99, ent_coef=ent_coef,
             policy_kwargs={
                 "lstm_hidden_size": lstm_hidden,
                 "n_lstm_layers": 1,
@@ -111,7 +119,7 @@ def _build_model(algo: str, env, seed: int, net_arch: list[int] | None = None,
     return PPO(
         "MlpPolicy", env,
         learning_rate=3e-4, n_steps=2048, batch_size=64, n_epochs=10,
-        gamma=0.99, policy_kwargs=policy_kwargs,
+        gamma=0.99, ent_coef=ent_coef, policy_kwargs=policy_kwargs,
         verbose=1, seed=seed,
     )
 
@@ -129,7 +137,8 @@ def _train_one_window(train_df: pd.DataFrame, test_df: pd.DataFrame,
                       dsr_eta: float = 0.04,
                       dd_penalty_lambda: float = 0.0,
                       dd_threshold: float = 0.0,
-                      no_cash: bool = False) -> None:
+                      no_cash: bool = False,
+                      ent_coef: float = 0.0) -> None:
     inds = get_indicators(train_df)
     train_price, train_tech = df_to_arrays(train_df, inds)
     test_price, test_tech = df_to_arrays(test_df, inds)
@@ -187,7 +196,8 @@ def _train_one_window(train_df: pd.DataFrame, test_df: pd.DataFrame,
         )
 
     model = _build_model(algo, train_env, seed, net_arch=net_arch,
-                         recurrent=recurrent, lstm_hidden=lstm_hidden)
+                         recurrent=recurrent, lstm_hidden=lstm_hidden,
+                         ent_coef=ent_coef)
 
     algo_tag = f"recurrent_ppo(h={lstm_hidden})" if recurrent else algo
     print(f"[FinRL-X] {tag}: algo={algo_tag} training on {train_price.shape[0]} timesteps"
@@ -212,7 +222,8 @@ def train(seed: int = 0, exp: str | None = None,
           dsr_eta: float = 0.04,
           dd_penalty_lambda: float = 0.0,
           dd_threshold: float = 0.0,
-          no_cash: bool = False) -> None:
+          no_cash: bool = False,
+          ent_coef: float = 0.0) -> None:
     if discrete and algo != "ppo":
         raise SystemExit("--discrete requires --algo ppo (SAC does not support discrete actions)")
     df = load_data(data_path) if data_path else load_data()
@@ -236,7 +247,8 @@ def train(seed: int = 0, exp: str | None = None,
                               dsr_eta=dsr_eta,
                               dd_penalty_lambda=dd_penalty_lambda,
                               dd_threshold=dd_threshold,
-                              no_cash=no_cash)
+                              no_cash=no_cash,
+                              ent_coef=ent_coef)
         return
 
     train_df, test_df = split_data(df)
@@ -275,7 +287,8 @@ def main():
           dsr_eta=args.dsr_eta,
           dd_penalty_lambda=args.dd_penalty_lambda,
           dd_threshold=args.dd_threshold,
-          no_cash=args.no_cash)
+          no_cash=args.no_cash,
+          ent_coef=args.ent_coef)
 
 
 if __name__ == "__main__":

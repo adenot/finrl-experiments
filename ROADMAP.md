@@ -2800,6 +2800,44 @@ worth confirming). Wave 2 (Fear&Greed sentiment) would almost certainly repeat t
 _status: dead-end for regime-robustness, recorded. E.17 remains the champion on
 2024–26; nothing yet is multi-year robust. Macro CSV + builder kept for audit._
 
+---
+
+## Phase E.26 — Attack overfitting directly (entropy regularization) (user-directed, 2026-05-29)
+
+**Mandate:** E.25's meta-finding — regime fragility is a *data-scarcity / overfitting*
+problem, not a missing-signal problem — redirected the effort from "add signal" to
+"make the EXISTING signal generalize." The user chose to attack overfitting via the
+training regime.
+
+**Lever = entropy coefficient.** `ent_coef > 0` adds an entropy bonus to the
+PPO/RecurrentPPO loss, keeping the policy stochastic and discouraging premature
+convergence onto the training regime's idiosyncrasies — the standard RL
+overfitting regularizer, and the one the contest/AlphaSeek literature the roadmap
+cites uses for robustness. Crucially it should also **damp across-seed variance**,
+which is the specific failure of the 3yr/2023–26 crowd vote (E.25: 2/10 seeds
+great, 8/10 catastrophic — the blow-ups drag the crowd to 0.490). One clean
+variable vs E.17.
+
+**Method:** E.17 recipe unchanged (base 12-feat CSV, *with* cash, RecurrentPPO h=16,
+Discrete(4), monthly, reward `btc_log_dd` λ=0.15), only `--ent-coef 0.01` added.
+`--ent-coef` threaded into `_build_model` (RecurrentPPO + PPO); inference/backtest
+unaffected, so no other code changes. **Judged primarily on the 3yr/2023–26
+regime-robustness chain** (the GOAL is generalization, not the favorable chain) vs
+E.17-3yr reference **0.857**. 10-seed screen; if it lifts the long chain, run a
+matched E.17 (ent_coef=0) control on current data + the 2024–26 chain + 20 seeds.
+
+**Reproduction:**
+```bash
+./run_e26.sh 3.26-ent01-3asset-3yr-wf 3 0.01 0 9   # 2023-26 chain
+python -m select_ensemble_oos --exp 3.26-ent01-3asset-3yr-wf --seed-pool 0-9 \
+    --top-k 10 --recurrent --data-path data/crypto_btc_eth_sol_processed.csv \
+    --decision-freq 30 --train-years 3
+```
+
+_status: RUNNING (2026-05-29/30). `--ent-coef` implemented + smoke-tested. Seeds 0–9,
+ent_coef=0.01, 3yr/2023–26 chain (exp `3.26-ent01-3asset-3yr-wf`) in background
+(~4h). vs E.17-3yr ref 0.857 / E.25-macro-3yr 0.490. Results below when complete._
+
 ## Phase 1 — Reward shaping (USD-numéraire, legacy)
 
 > **Status: superseded by Phase A.1 for the *primary* reward, but 1.2/1.3/1.4 reward-shaping ideas still apply once the numéraire is BTC.** Translate the formulas below to BTC-denominated `log_return` before re-running. Phase A.3 is the BTC-translated version of 1.2.
