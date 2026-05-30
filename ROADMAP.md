@@ -3128,14 +3128,42 @@ band still wide (lower CI bounds dip below 1.0), but P(lose) < 50% on both chain
 time that's been true. (3) It's a meta-ensemble (run both monthly model banks, split capital),
 not a single trained policy — operationally fine for a monthly signal.
 
-**Next to harden it:** proper ensemble backtest (run both banks together, monthly meta-rebalance
-with costs) rather than the post-hoc curve blend; sweep `w`; and re-check as forward data
-accrues. But as a no-retrain result, **E.31 is the first genuinely regime-robust profile the
-project has produced**, and the clearest promotion candidate since E.17.
+#### Proper two-sleeve ensemble backtest (`ensemble_blend.py`, 2026-05-30)
 
-_status: PROMISING — first to beat HODL on both chains (1.16/1.59 at 50/50; 1.25/1.43 at
-60/40), worst-chain downside risk roughly halved. `blend_test.py` (no retrain). Needs a proper
-ensemble backtest + more regime coverage before promotion to PROMOTED_SIGNALS._
+Deployable version: two sleeves (w on E.17, 1−w on E.28), buy-and-hold vs monthly
+meta-rebalance with 20 bps round-trip cost, swept w∈{0.4..0.7}. Bootstrap noise band per
+config. Two clean findings:
+
+1. **Robust to w — EVERY w∈{0.4,0.5,0.6,0.7} beats HODL on BOTH chains.** The result is not a
+   cherry-picked weight (which would re-incur the test-set-selection bias the honest crowd
+   vote removed); a naive 50/50 prior already gives 1.107 / 1.640. So "any balanced blend
+   beats HODL on both chains" is the honest headline, not "the optimal w does."
+2. **Monthly rebalancing slightly HURTS — buy-and-hold wins.** No rebalancing premium: the
+   anti-correlation is *across regimes* (between the 2yr chains), not high-frequency *within*
+   a chain, so monthly rebalancing just trims trending winners and pays cost. Deployment is
+   therefore dead simple: allocate once, run both monthly signals.
+
+| config (buy-and-hold) | 2024–26 (P-lose) | 2023–26 (P-lose) | worst-chain P-lose |
+|---|---|---|---|
+| w=0.5 | 1.107 (38%) | 1.640 (24%) | 38% |
+| **w=0.6 (best-balanced)** | **1.195 (31%)** | **1.483 (28%)** | **31%** |
+| w=0.7 | 1.282 (26%) | 1.327 (34%) | 34% |
+
+**w=0.6 buy-and-hold (60% E.17 / 40% E.28)** is the most robust: beats HODL on both chains
+(1.195 / 1.483, Calmar 0.25 / 0.32) with the lowest worst-chain downside (31% vs 60–79% for
+either policy alone). The slight BTC-defensive tilt is prudent — holding alts into a
+BTC-dominant regime is the more catastrophic error.
+
+**Verdict: E.31 is the first genuinely regime-robust profile the project has produced and the
+clearest promotion candidate since E.17 — but hold one more bar before PROMOTED_SIGNALS:** the
+anti-correlation is established on only **two** 2yr regime chains. It should be re-checked on a
+third (e.g. an expanding-window or 2021–22-inclusive chain) and as forward data accrues. The
+*mechanism* (diversify across opposite policy tilts) is principled and unlikely to be a fluke,
+but two regime observations is thin evidence for a ship-ready claim.
+
+_status: PROMISING / promotion-candidate — first to beat HODL on BOTH chains, robust to w,
+buy-and-hold optimal (no rebalance needed). `blend_test.py` (probe) + `ensemble_blend.py`
+(deployable backtest). Gate to PROMOTED_SIGNALS: confirm on ≥1 more regime chain._
 
 ---
 
