@@ -2834,9 +2834,41 @@ python -m select_ensemble_oos --exp 3.26-ent01-3asset-3yr-wf --seed-pool 0-9 \
     --decision-freq 30 --train-years 3
 ```
 
-_status: RUNNING (2026-05-29/30). `--ent-coef` implemented + smoke-tested. Seeds 0–9,
-ent_coef=0.01, 3yr/2023–26 chain (exp `3.26-ent01-3asset-3yr-wf`) in background
-(~4h). vs E.17-3yr ref 0.857 / E.25-macro-3yr 0.490. Results below when complete._
+**Verdict: NOT promoted — entropy cuts variance but does NOT solve regime
+fragility.** 3yr/2023–26 honest crowd vote (10 seeds, top_k=10):
+
+| 3yr/2023–26 chain | crowd BTC | CAGR | DD | beat-HODL | mean BTC |
+|---|---|---|---|---|---|
+| E.17 (ref, ent=0) | 0.857 | −4.9% | 59.7% | — | ~0.879 |
+| E.25 macro | 0.490 | −20.7% | 66.9% | 2/10 | ~0.685 |
+| **E.26 ent=0.01** | **0.751** | −8.9% | 61.5% | 2/10 | ~0.880 |
+
+3yr per-seed (BTC/DD): 0.646/65.1, 0.689/62.2, 0.719/61.8, **1.455/45.0**,
+0.787/58.7, 0.871/57.2, **1.545/42.6**, 0.638/64.9, 0.660/65.1, 0.889/62.8.
+
+**Entropy did its job on variance — but not on robustness.** vs E.25 it removed the
+catastrophic seeds (E.25 had 0.23/0.26/0.35; E.26 worst is 0.64) and cut max DD
+(80%→65%), lifting the mean 0.685→0.880. But the **crowd vote (0.751) stays below
+HODL and at/below plain E.17**, and the recurring **killer window 4 (btc_mult 0.646)
+is byte-identical to E.25's** — the structural earlier-regime leg is untouched by
+regularization. (Entropy is still a mild net-positive as a reliability knob — fewer
+blow-ups — worth keeping when building ensembles, but it is not the regime fix.)
+
+**Conclusion — the regime barrier is structural, confirmed from every angle.**
+Across E.16–E.26 the 2023–26 chain has now resisted: reward shaping (E.16/E.17),
+features redundant (E.18) and orthogonal (E.25), capacity (E.20), action space
+(E.22/E.23/E.24c), universe (E.15/E.22), overlays (E.24a), and regularization
+(E.26). **Every configuration ends 2023–26 below HODL**, and a recurring ~35%
+BTC-relative drawdown window catches all of them — it is the leg where BTC outran
+all alts and the only winning move was passive HODL-BTC, which an active allocator
+structurally cannot replicate without foresight. **The regime fragility is a
+data/architecture limit, not a tunable. The only untried lever with real headroom
+is more regime-diverse history — which accrues with time, not with knobs.**
+
+_status: dead-end for regime-robustness, recorded. E.17 remains the best 2024–26
+tactical signal; E.25 macro gives a touch more 2024–26 return (1.638) at equal
+non-robustness. Nothing is multi-year robust. **DO NOT RETRY** within-architecture
+levers for 2023–26 robustness — the barrier is structural._
 
 ## Phase 1 — Reward shaping (USD-numéraire, legacy)
 
