@@ -98,7 +98,7 @@ def ensemble_walkforward_oos(seed_pool: list[int], exp: str, top_k: int = 3,
                              train_years: int = 4, data_path: str | None = None,
                              decision_freq: int = 30, recurrent: bool = False,
                              algo: str = "ppo", discrete: bool = True,
-                             no_cash: bool = False) -> dict:
+                             no_cash: bool = False, expanding: bool = False) -> dict:
     df = load_data(data_path) if data_path else load_data()
     btc_index = btc_column_index(df)
     per_window_btc = read_per_window_btc(exp, seed_pool)
@@ -111,7 +111,8 @@ def ensemble_walkforward_oos(seed_pool: list[int], exp: str, top_k: int = 3,
     per_window: list[dict] = []
     n_actions = None
 
-    for w, (tr, te) in enumerate(iter_windows(df, train_years=train_years)):
+    for w, (tr, te) in enumerate(iter_windows(df, train_years=train_years,
+                                              expanding=expanding)):
         sel = _select_for_window(w, seed_pool, top_k, per_window_btc)
         inds = get_indicators(tr)
         _, train_tech = df_to_arrays(tr, inds)
@@ -223,6 +224,8 @@ def main():
                         "(no --discrete at train time). Ensemble averages weight vectors.")
     p.add_argument("--no-cash", action="store_true",
                    help="E.24c — models trained with --no-cash (Discrete(N), no cash slot).")
+    p.add_argument("--expanding", action="store_true",
+                   help="E.27 — models trained with --expanding (match the test schedule).")
     args = p.parse_args()
 
     seed_pool = _parse_seed_pool(args.seed_pool)
@@ -232,6 +235,7 @@ def main():
         discrete=not args.continuous,
         data_path=args.data_path, decision_freq=args.decision_freq,
         recurrent=args.recurrent, algo=args.algo, no_cash=args.no_cash,
+        expanding=args.expanding,
     )
     dd = res["btc_max_drawdown"]; c = res["btc_cagr"]
     calmar = c / dd if dd > 1e-9 else float("nan")

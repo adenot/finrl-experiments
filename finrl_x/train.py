@@ -75,6 +75,10 @@ def parse_args():
     p.add_argument("--ent-coef", type=float, default=0.0,
                    help="E.26 — PPO/RecurrentPPO entropy coefficient. >0 regularises "
                         "the policy against overfitting the training regime. 0 = E.17.")
+    p.add_argument("--expanding", action="store_true",
+                   help="E.27 — expanding-window WF: train each fold on ALL history "
+                        "from the first date (not a fixed --train-years window). Same "
+                        "test schedule as the fixed run, so directly comparable.")
     return p.parse_args()
 
 
@@ -223,7 +227,8 @@ def train(seed: int = 0, exp: str | None = None,
           dd_penalty_lambda: float = 0.0,
           dd_threshold: float = 0.0,
           no_cash: bool = False,
-          ent_coef: float = 0.0) -> None:
+          ent_coef: float = 0.0,
+          expanding: bool = False) -> None:
     if discrete and algo != "ppo":
         raise SystemExit("--discrete requires --algo ppo (SAC does not support discrete actions)")
     df = load_data(data_path) if data_path else load_data()
@@ -232,7 +237,8 @@ def train(seed: int = 0, exp: str | None = None,
     if walkforward:
         if exp is None:
             raise SystemExit("--walkforward requires --exp")
-        for w, (tr, te) in enumerate(iter_windows(df, train_years=train_years)):
+        for w, (tr, te) in enumerate(iter_windows(df, train_years=train_years,
+                                                  expanding=expanding)):
             out_dir = run_dir(VERSION, exp=exp, window=w, seed=seed)
             tag = f"exp={exp} window={w} seed={seed}"
             _train_one_window(tr, te, out_dir, seed, total_timesteps, tag,
@@ -288,7 +294,8 @@ def main():
           dd_penalty_lambda=args.dd_penalty_lambda,
           dd_threshold=args.dd_threshold,
           no_cash=args.no_cash,
-          ent_coef=args.ent_coef)
+          ent_coef=args.ent_coef,
+          expanding=args.expanding)
 
 
 if __name__ == "__main__":

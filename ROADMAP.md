@@ -2867,8 +2867,50 @@ is more regime-diverse history — which accrues with time, not with knobs.**
 
 _status: dead-end for regime-robustness, recorded. E.17 remains the best 2024–26
 tactical signal; E.25 macro gives a touch more 2024–26 return (1.638) at equal
-non-robustness. Nothing is multi-year robust. **DO NOT RETRY** within-architecture
-levers for 2023–26 robustness — the barrier is structural._
+non-robustness. Nothing is multi-year robust. Entropy kept as a mild reliability
+knob. → E.27 tests the one remaining lever (more per-fold data) before closing._
+
+---
+
+## Phase E.27 — Expanding-window training (the data-scarcity test) (2026-05-30)
+
+**Why this isn't another knob.** E.18/E.25/E.26 concluded the regime fragility is a
+*data-scarcity* problem. E.27 tests that conclusion **directly**: instead of adding
+signal or regularizing, give each walk-forward fold *more training data*. Expanding
+window = train each fold on **all** history from the first date (not a fixed 3yr),
+keeping the **test schedule identical** to the fixed-3yr run so it's directly
+comparable to E.26 (0.751). The only change is training data volume/diversity.
+
+**Mechanism / why it has a real chance (not a near-certain negative):** the fixed
+3yr chain's killer window 4 (test 2025-04→2025-10, btc_mult 0.646) trains on only
+2022-04→2025-04 (3yr, misses the 2020–21 bull). Under expanding it trains on
+2020-04→2025-04 (**5yr, all regimes**). The 4yr chain (more data) handles 2025-era
+periods well (E.17 1.545); if window 4 fails from *data scarcity* rather than
+HODL-being-optimal, expanding should lift it. Arithmetic: fixing just w4
+(0.646→~0.9) moves the 3yr crowd product 0.751→~1.05 — **above HODL.** This is the
+decisive test: if more data breaks the barrier we get a win *and* confirm the
+data-scarcity finding; if not, the barrier is HODL-optimality and we've closed it.
+
+**Method:** `--expanding` added to `shared/walkforward.iter_windows` (train pinned to
+first date, grows to each test boundary; test schedule unchanged), threaded through
+train/backtest/select_ensemble_oos. Verified: test windows byte-identical to
+fixed-3yr, train grows w0 1095d → w6 2191d. Recipe = E.26 (base CSV, with cash,
+RecurrentPPO h=16, Discrete(4), monthly, λ=0.15, ent_coef=0.01) + `--expanding`,
+3yr-anchored 2023–26 schedule, 10 seeds. Compare honest crowd vote vs E.26's 0.751
+(same test windows, only training differs).
+
+**Reproduction:**
+```bash
+./run_e27.sh 3.27-expand-3asset-3yr-wf 3 0 9
+python -m select_ensemble_oos --exp 3.27-expand-3asset-3yr-wf --expanding \
+    --seed-pool 0-9 --top-k 10 --recurrent \
+    --data-path data/crypto_btc_eth_sol_processed.csv --decision-freq 30 --train-years 3
+```
+
+_status: RUNNING (2026-05-30). `--expanding` implemented, schedule verified,
+smoke-tested. Seeds 0–9 on the 2023–26 schedule (exp `3.27-expand-3asset-3yr-wf`)
+in background (~5h — folds train on up to 6yr). vs E.26 fixed-3yr 0.751 / E.17 ref
+0.857 / HODL 1.0. Decisive test of the data-scarcity finding. Results below._
 
 ## Phase 1 — Reward shaping (USD-numéraire, legacy)
 
