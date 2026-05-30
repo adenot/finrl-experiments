@@ -7,7 +7,7 @@ import numpy as np
 import pandas as pd
 import matplotlib.pyplot as plt
 from stable_baselines3 import PPO, SAC
-from sb3_contrib import RecurrentPPO
+from sb3_contrib import RecurrentPPO, QRDQN
 
 from finrl_x.env_weight import WeightCryptoEnv
 from finrl_x.train import model_filename
@@ -20,7 +20,7 @@ from shared.walkforward import iter_windows
 
 VERSION = "finrl_x"
 INITIAL_CAPITAL = 1_000_000
-ALGO_CLASSES = {"ppo": PPO, "sac": SAC}
+ALGO_CLASSES = {"ppo": PPO, "sac": SAC, "qrdqn": QRDQN}
 
 
 def parse_args():

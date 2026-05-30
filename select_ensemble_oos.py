@@ -123,7 +123,7 @@ def ensemble_walkforward_oos(seed_pool: list[int], exp: str, top_k: int = 3,
         for s in sel:
             mp = Path(f"trained_models/finrl_x/exp_{exp}/window_{w}/seed_{s}/{fname}.zip")
             if mp.exists():
-                models.append(_load_model(mp, recurrent))
+                models.append(_load_model(mp, recurrent, algo=algo))
         if not models:
             continue
 

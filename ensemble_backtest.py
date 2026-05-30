@@ -25,8 +25,8 @@ import json
 from pathlib import Path
 
 import numpy as np
-from stable_baselines3 import PPO
-from sb3_contrib import RecurrentPPO
+from stable_baselines3 import PPO, SAC
+from sb3_contrib import RecurrentPPO, QRDQN
 
 from finrl_x.env_weight import WeightCryptoEnv
 from finrl_x.train import model_filename
@@ -64,9 +64,13 @@ def averaged_probs(models, state: np.ndarray, n_actions: int) -> int:
     return int(np.argmax(probs_sum))
 
 
-def _load_model(path: Path, recurrent: bool):
+def _load_model(path: Path, recurrent: bool, algo: str = "ppo"):
     if recurrent:
         return RecurrentPPO.load(str(path))
+    if algo == "qrdqn":
+        return QRDQN.load(str(path))
+    if algo == "sac":
+        return SAC.load(str(path))
     return PPO.load(str(path))
 
 

@@ -8,3 +8,6 @@ trained_models/
 
 # Stray backtest images at repo root
 /backtest_result.png
+
+# Transient scheduler lock
+.claude/scheduled_tasks.lock

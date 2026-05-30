@@ -6,7 +6,7 @@ from pathlib import Path
 import pandas as pd
 from stable_baselines3 import PPO, SAC
 from stable_baselines3.common.callbacks import EvalCallback
-from sb3_contrib import RecurrentPPO
+from sb3_contrib import RecurrentPPO, QRDQN
 
 from finrl_x.env_weight import WeightCryptoEnv
 from shared.data_utils import (
@@ -16,7 +16,11 @@ from shared.runs import run_dir
 from shared.walkforward import iter_windows
 
 VERSION = "finrl_x"
-ALGO_CLASSES = {"ppo": PPO, "sac": SAC}
+# E.29 — QRDQN is a *distributional* discrete value method (sb3-contrib): it learns
+# the full return-quantile distribution and acts on it, vs PPO/SAC's scalar value.
+# Discrete-only, feedforward (no LSTM). Reward stays pure btc_log; the risk
+# preference becomes a post-hoc CVaR knob on the trained model, not a reward tax.
+ALGO_CLASSES = {"ppo": PPO, "sac": SAC, "qrdqn": QRDQN}
 
 # Model file name used on disk for a given algo + recurrent flag. Backtest must
 # load the same suffix; promoted signals (E.14) use "recurrent_ppo".
@@ -75,6 +79,14 @@ def parse_args():
     p.add_argument("--ent-coef", type=float, default=0.0,
                    help="E.26 — PPO/RecurrentPPO entropy coefficient. >0 regularises "
                         "the policy against overfitting the training regime. 0 = E.17.")
+    p.add_argument("--augment-bootstrap", type=int, default=0,
+                   help="E.28 — train on K stationary-block-bootstrap reorderings of "
+                        "the TRAIN window (0 = off). Each episode samples one path; "
+                        "eval/backtest stay on real OOS data. Attacks ordering-overfit.")
+    p.add_argument("--bootstrap-block-mean", type=int, default=40,
+                   help="E.28 — mean block length (days) for the stationary bootstrap. "
+                        "Default 40 (> decision_freq 30, so most macro-steps stay "
+                        "within a real contiguous block).")
     return p.parse_args()
 
 
@@ -101,6 +113,26 @@ def _build_model(algo: str, env, seed: int, net_arch: list[int] | None = None,
                 "n_lstm_layers": 1,
                 "net_arch": net_arch if net_arch is not None else [],
             },
+            verbose=1, seed=seed,
+        )
+    if algo == "qrdqn":
+        # E.29 — distributional critic. n_quantiles=25 gives 25 regression targets
+        # per transition (vs 1 scalar TD target) — the one untried lever against
+        # data scarcity that is not "more features". Small buffer + low
+        # learning_starts suit the ~48-macro-step episodes on this slow box.
+        qr_kwargs = {"n_quantiles": 25, "net_arch": net_arch if net_arch else [16]}
+        return QRDQN(
+            "MlpPolicy", env,
+            learning_rate=3e-4,
+            buffer_size=5_000,
+            learning_starts=200,
+            batch_size=64,
+            gamma=0.99,
+            train_freq=4,
+            target_update_interval=200,
+            exploration_fraction=0.2,
+            exploration_final_eps=0.05,
+            policy_kwargs=qr_kwargs,
             verbose=1, seed=seed,
         )
     if algo == "sac":
@@ -138,14 +170,31 @@ def _train_one_window(train_df: pd.DataFrame, test_df: pd.DataFrame,
                       dd_penalty_lambda: float = 0.0,
                       dd_threshold: float = 0.0,
                       no_cash: bool = False,
-                      ent_coef: float = 0.0) -> None:
+                      ent_coef: float = 0.0,
+                      augment_bootstrap: int = 0,
+                      bootstrap_block_mean: int = 40,
+                      window: int = 0) -> None:
     inds = get_indicators(train_df)
     train_price, train_tech = df_to_arrays(train_df, inds)
     test_price, test_tech = df_to_arrays(test_df, inds)
 
+    train_config = {"price_array": train_price, "tech_array": train_tech,
+                    "btc_index": btc_index}
+    # E.28 — generate (and cache per window) a bank of bootstrapped regime
+    # orderings. Cache lives at the window level so all model seeds reuse one
+    # bank (clean one-variable comparison); the bootstrap RNG is seeded per
+    # window, not per model seed, so the bank is identical across seeds.
+    if augment_bootstrap > 0:
+        from data.bootstrap_paths import load_or_make_paths
+        cache = out_dir.parent / f"bootstrap_K{augment_bootstrap}_B{bootstrap_block_mean}.npz"
+        print(f"[FinRL-X] {tag}: E.28 bootstrap augment — {augment_bootstrap} paths "
+              f"(block≈{bootstrap_block_mean}d), cache={cache.name}")
+        train_config["resample_paths"] = load_or_make_paths(
+            train_df, augment_bootstrap, bootstrap_block_mean,
+            seed=1000 + window, cache=cache)
+
     train_env = WeightCryptoEnv(
-        config={"price_array": train_price, "tech_array": train_tech,
-                "btc_index": btc_index},
+        config=train_config,
         lookback=1, initial_capital=1_000_000,
         buy_cost_pct=0.001, sell_cost_pct=0.001,
         decision_freq=decision_freq,
@@ -223,9 +272,15 @@ def train(seed: int = 0, exp: str | None = None,
           dd_penalty_lambda: float = 0.0,
           dd_threshold: float = 0.0,
           no_cash: bool = False,
-          ent_coef: float = 0.0) -> None:
-    if discrete and algo != "ppo":
-        raise SystemExit("--discrete requires --algo ppo (SAC does not support discrete actions)")
+          ent_coef: float = 0.0,
+          augment_bootstrap: int = 0,
+          bootstrap_block_mean: int = 40) -> None:
+    if discrete and algo not in ("ppo", "qrdqn"):
+        raise SystemExit("--discrete requires --algo ppo or qrdqn (SAC is continuous-only)")
+    if algo == "qrdqn" and not discrete:
+        raise SystemExit("--algo qrdqn requires --discrete (QR-DQN is a discrete value method)")
+    if algo == "qrdqn" and recurrent:
+        raise SystemExit("--algo qrdqn does not support --recurrent (it is feedforward)")
     df = load_data(data_path) if data_path else load_data()
     btc_index = btc_column_index(df)
 
@@ -248,7 +303,10 @@ def train(seed: int = 0, exp: str | None = None,
                               dd_penalty_lambda=dd_penalty_lambda,
                               dd_threshold=dd_threshold,
                               no_cash=no_cash,
-                              ent_coef=ent_coef)
+                              ent_coef=ent_coef,
+                              augment_bootstrap=augment_bootstrap,
+                              bootstrap_block_mean=bootstrap_block_mean,
+                              window=w)
         return
 
     train_df, test_df = split_data(df)
@@ -288,7 +346,9 @@ def main():
           dd_penalty_lambda=args.dd_penalty_lambda,
           dd_threshold=args.dd_threshold,
           no_cash=args.no_cash,
-          ent_coef=args.ent_coef)
+          ent_coef=args.ent_coef,
+          augment_bootstrap=args.augment_bootstrap,
+          bootstrap_block_mean=args.bootstrap_block_mean)
 
 
 if __name__ == "__main__":

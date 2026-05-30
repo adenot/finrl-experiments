@@ -94,6 +94,15 @@ class WeightCryptoEnv(gym.Env):
         self.crypto_num = self.price_array.shape[1]
         self.max_step = self.price_array.shape[0] - lookback - 1
 
+        # E.28 — optional bootstrap path bank for training-time regime
+        # augmentation. Each entry is a (price_array, tech_array) pair the SAME
+        # shape as the base arrays; reset() swaps one in so every episode trains
+        # on a different stationary-block-bootstrap reordering of the real train
+        # window. The eval/backtest env never receives paths (real OOS only), and
+        # tech_scale stays fit on the real train split (set below, never
+        # recomputed on reset), so this is a pure training-data-diversity change.
+        self._resample_paths = config.get("resample_paths")
+
         # BTC-numéraire reward: index of BTC's column in price_array.
         # df_to_arrays sorts tickers alphabetically → BTC is index 0 by default.
         self.btc_index = int(config.get("btc_index", 0))
@@ -126,6 +135,14 @@ class WeightCryptoEnv(gym.Env):
     # ------------------------------------------------------------------
     def reset(self, *, seed=None, options=None):
         super().reset(seed=seed)
+        # E.28 — pick a fresh bootstrapped regime ordering for this episode.
+        # tech_scale was fit once on the real train split in __init__ and is not
+        # touched here, so all paths are normalised identically. Paths share the
+        # base shape, so state_dim / action_dim are unchanged.
+        if self._resample_paths:
+            i = int(self.np_random.integers(len(self._resample_paths)))
+            self.price_array, self.tech_array = self._resample_paths[i]
+            self.max_step = self.price_array.shape[0] - self.lookback - 1
         self._reset_state()
         return self._get_state(), {}
 

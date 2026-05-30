@@ -2838,6 +2838,160 @@ _status: RUNNING (2026-05-29/30). `--ent-coef` implemented + smoke-tested. Seeds
 ent_coef=0.01, 3yr/2023–26 chain (exp `3.26-ent01-3asset-3yr-wf`) in background
 (~4h). vs E.17-3yr ref 0.857 / E.25-macro-3yr 0.490. Results below when complete._
 
+---
+
+# Phase EVAL — Statistical-power diagnostics (added 2026-05-30, user-directed deep-research program)
+
+**Mandate (`/goal` 2026-05-30):** assess the repo, research techniques beyond FinRL to
+raise BTC-CAGR without raising risk, use a workflow to explore, ask for direction. The
+user clarified the risk metric is **reliability across regimes** (a strategy that wins
+2024–26 but loses BTC on 2023–26 is unacceptable) and that **HODL is just the 1.0 floor,
+not a Sharpe rival** — measure absolute BTC-count growth. Instruments: Binance spot,
+fractional position sizing allowed, leverage mostly off.
+
+A 6-lane research workflow (each lane adversarially verified vs the dead-end ledger)
+killed two lanes on factual collisions (SUPERVISED ≡ E.24a `altrot_else_btc`, already
+run and lost both chains; FREQ ≡ E.18 in new vocabulary) and surfaced four survivors:
+EVAL (bootstrap CIs), DATA (block-bootstrap, → E.28), LEVERAGE (vol-targeting), RISKRL
+(distributional RL, → E.29). The decisive first result came from EVAL.
+
+### EVAL.1 — Bootstrap noise band on the honest crowd vote (the never-run D.4)
+
+`diagnostics_eval.py`: reconstructs the honest 20-seed crowd-vote chained daily BTC
+curve (reproduces 1.545 / 0.857 / 1.209 / 0.747 exactly) and runs a circular block
+bootstrap (Politis–Romano, 10k resamples, block 30 & 90 d) on its daily log-returns →
+distribution of final BTC stack and P(final < 1.0). **Zero retraining.**
+
+| chain | point | 90% CI on final BTC (block 90d) | P(end < 1.0 = lost BTC) |
+|---|---|---|---|
+| E.17 2024–26 (favorable) | 1.545 | **[0.67, 3.52]** | **19%** |
+| E.21 2023–26 (regime test) | 0.857 | **[0.33, 2.27]** | **60%** |
+| E.14 2024–26 (prior champ) | 1.209 | [0.40, 3.30] | 36% |
+| E.14 2023–26 | 0.747 | [0.28, 2.02] | 69% |
+
+**The load-bearing finding — the project has near-zero statistical power.**
+1. **E.17's "win" over E.14 is not statistically real.** 1.545 and 1.209 sit deep inside
+   each other's CIs. The same almost certainly holds across the E.14→E.17→…→E.26 ladder:
+   promotion/dead-end calls turned on point gaps of 0.1–0.3 BTC, far inside a CI spanning
+   ~[0.6, 3.5]. **We have been over-reading noise.**
+2. Even the favorable champion has a **~20% chance of *losing* BTC** under resampling.
+3. **Root cause, quantified:** the edge (a few % BTC-CAGR) is dwarfed by the volatility
+   of the BTC-relative path over 2–3 yrs; 5–7 windows give almost no power. This is the
+   measured form of the "data scarcity" wall — and it means **reliability-across-regimes
+   is currently *unmeasurable*.** Corollary: every future experiment must report this noise
+   band; point-estimate promotions are not credible.
+
+The 2023–26 CIs span 1.0 but lean ~60–69% toward losing BTC — so this does **not** vindicate
+E.17 ("no demonstrable edge either way" is still a fail for a HODL-beating mandate), it
+quantifies how little we can resolve.
+
+### EVAL.2 — Vol-targeting / position-sizing overlay (no leverage) — NULL
+
+Same script, post-hoc on the honest curves. Deployable no-leverage overlay (g∈[0,1] =
+blend the policy's pick back toward BTC when realized vol is high; causal expanding-median
+target): **does not improve the frontier on any chain** (E.17 1.545→1.501, Calmar
+0.63→0.58). The mean-1× "shape probe" was numerically degenerate (vol-estimate blow-ups),
+so inconclusive — but the proxy is weak anyway: it can only rescale the *aggregate* BTC-eq
+return, not do true per-asset sizing. Lowers the sizing lane's priority; the real test is
+the in-env continuous-weight run (E.30), where the policy sees per-asset state.
+
+_status: EVAL.1 is a permanent methodology upgrade — report the bootstrap noise band on
+every future experiment. EVAL.2 deferred to E.30._
+
+---
+
+# Phase E.28 — Stationary block-bootstrap regime augmentation (added 2026-05-30)
+
+**Thesis (DATA lane, adversarially refined):** the naive "manufacture more regime-diverse
+history" framing collides with B.4 (more *real* history failed) — but B.4 trained on ONE
+fixed temporal ordering. The narrow surviving mechanism: a Politis–Romano **stationary block
+bootstrap** reshuffles *which regime follows which*, turning each window's outcome from 1
+realization into K. If the catastrophic seeds (E.25: 2/10 good vs 8/10 catastrophic on
+2023–26) overfit the single ordering, training across K faithful reorderings should compress
+that variance and lift the fragile 2023–26 chain. It invents **no** new dynamics (every block
+is real contiguous BTC/ETH/SOL history; vol clustering preserved) and is mechanistically
+distinct from B.4 (real, same order), E.26 (policy-side entropy), and the never-run naive
+shuffle (which destroys vol clustering).
+
+**Method (one variable vs E.17):** `data/bootstrap_paths.py` builds K paths per WF window by
+block-bootstrapping the JOINT per-date daily log-return + intrabar candle shape across tickers
+(shared resample index ⇒ cross-asset correlation preserved), rebuilding synthetic OHLCV from a
+real start price, and recomputing the 12 base indicators with the build_dataset pipeline.
+`WeightCryptoEnv.reset()` swaps in one path per episode (`config["resample_paths"]`); `tech_scale`
+stays fit on the **real** train split and **eval/backtest see only real OOS data**. CLI:
+`--augment-bootstrap K --bootstrap-block-mean B` (block 40 > decision_freq 30 so most macro-steps
+stay within a real contiguous block). Cache is per-window (`bootstrap_K*_B*.npz`), shared across
+seeds; bootstrap RNG seeded per window so the bank is identical across model seeds (clean
+comparison), each seed visiting it in its own order.
+
+**Success criteria (chosen for what the EVAL noise band can actually resolve):** judged on the
+3yr/2023–26 chain vs E.17 ref 0.857 — but weight (a) per-seed reliability (fraction beating HODL),
+(b) variance compression vs E.25's 2/10-vs-8/10 split, and (c) the killer window-4 multiplier
+(0.646), NOT just the point estimate (which is inside the noise band by construction).
+
+**Reproduction:**
+```bash
+./run_e28.sh 3.28-boot64-3asset-3yr-wf 3 64 40 0 9   # 2023-26 chain, K=64, block 40
+python -m select_ensemble_oos --exp 3.28-boot64-3asset-3yr-wf --seed-pool 0-9 --top-k 10 \
+    --recurrent --data-path data/crypto_btc_eth_sol_processed.csv --decision-freq 30 --train-years 3
+```
+
+#### Results — E.28 (2026-05-30, 10 seeds, K=64, block 40, 3yr/2023–26 regime chain)
+
+Per-seed BTC final (2023–26): 1.644, 2.692, 1.764, 1.986, **0.399** (seed 4), 1.550,
+2.969, 1.571, 3.325, 2.596. **9/10 beat HODL** (only seed 4 below 1.0), per-seed mean
+**2.05** — vs E.17/E.21 on the *same* chain (~2/10 beat HODL, E.25-macro 2/10).
+
+**Honest crowd vote (top_k=10 = all seeds vote each window, no test-set peek):**
+
+| chain (2023–26 regime test) | BTC final | CAGR | BTC-MaxDD | trd/yr | bootstrap 90% CI (block 90d) | P(lose BTC) |
+|---|---|---|---|---|---|---|
+| E.17 / E.21 (champion) | 0.857 | −4.9% | 59.7% | 3.3 | [0.33, 2.27] | 60% |
+| **E.28 block-bootstrap** | **2.423** | **+33.2%** | **32.0%** | 3.6 | **[0.71, 12.2]** | **17%** |
+
+**This is the first config in the project's history to beat HODL on the 2023–26 regime
+chain — and decisively (0.857 → 2.423).** The variance-compression thesis is confirmed:
+per-seed reliability 2/10 → 9/10, and the killer window-4 (E.21: btc_mult 0.646) softened
+to 0.954. The drawdown also dropped (59.7% → 32.0%). Trades 3.6/yr, inside budget.
+
+**Caveat — read before celebrating: the gain is concentrated in ONE window.** Per-window
+crowd btc_mult: `[0.910, 3.138, 0.943, 0.964, 0.954, 1.021, 0.958]`. The entire +2.42×
+comes from **window 1 (2023-10→2024-04), the SOL +680% / +209%-vs-BTC megarally**; the
+other six windows track 0.91–1.02 (slightly *below* BTC). So E.28 = "caught the single
+biggest alt-vs-BTC rally + defended near-BTC otherwise", **not** multi-regime mastery — it
+*missed* window 4's ETH +88%-vs-BTC rally (0.954). The huge upper CI (~12×) reflects this
+one-window dependence. The genuinely encouraging part: **9/10 seeds caught window 1** (a
+*learned* relative-strength-momentum behavior, not one lucky seed), and the policy did not
+blow up in the alt-crash windows 2/3/5 (crowd ~0.95 vs the alts' −20 to −56%) — i.e. it
+took the big alt upside without eating the big alt downside.
+
+**Mechanism (why bootstrap helped where B.4/E.26 didn't):** training across K reorderings
+where the SOL/ETH-vs-BTC relative-strength signal precedes alt rallies in many positions
+taught a *generalizable* "hold the outperforming alt" rule; E.17 on the single real ordering
+never learned it and rode the killer window down. This is the DATA-lane thesis confirmed:
+the 2023–26 fragility was (at least partly) **single-ordering overfit**, not a missing regime.
+
+**NOT promoted — two decisive gates remain (both un-run, on user hold 2026-05-30):**
+1. **2024–26 favorable chain (4yr):** does the bootstrap PRESERVE E.17's 1.545, or hurt it
+   the way features hurt the *other* chain in E.18/E.25? This is the make-or-break
+   overfit-direction check. If E.28 holds ≥~1.4 on 2024–26 while keeping the 2023–26 win, it
+   is the first genuinely regime-robust result and a clear promotion.
+2. **20-seed validation** (E.20 caught a 10→20-seed false positive on h=64).
+
+_status: **2023–26 PROMISING — first to beat HODL on the regime chain (2.42 vs 0.857), with
+9/10-seed reliability and the killer window softened.** Concentrated in one window; NOT yet
+validated on 2024–26 or 20 seeds (both held per user). E.29 (QR-DQN) + E.30 (continuous
+sizing) scaffolded (run_e29.sh / run_e30.sh, qrdqn plumbing) but NOT run._
+
+**Biggest risk (carried from the adversarial verifier):** if the catastrophic seeds fail via the
+2024Q1 "go-to-cash-during-BTC-rally" reward-sparsity pathology (holding BTC in a BTC rally yields
+reward ≈ 0, so PPO gets no positive feedback for the correct action), bootstrapped blocks inherit
+the identical sparsity and the lift won't materialize — the variance would be reward-credit-driven,
+not ordering-driven. Secondary: block bootstrap breaks long-horizon (multi-month) trend
+autocorrelation across block boundaries, which a monthly-decision policy partly trades on.
+
+---
+
 ## Phase 1 — Reward shaping (USD-numéraire, legacy)
 
 > **Status: superseded by Phase A.1 for the *primary* reward, but 1.2/1.3/1.4 reward-shaping ideas still apply once the numéraire is BTC.** Translate the formulas below to BTC-denominated `log_return` before re-running. Phase A.3 is the BTC-translated version of 1.2.
