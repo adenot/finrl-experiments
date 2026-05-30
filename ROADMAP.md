@@ -3052,10 +3052,34 @@ the 2023–26 fragility was (at least partly) **single-ordering overfit**, not a
    is the first genuinely regime-robust result and a clear promotion.
 2. **20-seed validation** (E.20 caught a 10→20-seed false positive on h=64).
 
-_status: **2023–26 PROMISING — first to beat HODL on the regime chain (2.42 vs 0.857), with
-9/10-seed reliability and the killer window softened.** Concentrated in one window; NOT yet
-validated on 2024–26 or 20 seeds (both held per user). E.29 (QR-DQN) + E.30 (continuous
-sizing) scaffolded (run_e29.sh / run_e30.sh, qrdqn plumbing) but NOT run._
+#### Results — E.28 on the 2024–26 favorable chain (2026-05-30, 10 seeds, 4yr) — the decisive gate
+
+**Verdict: NOT promoted — E.28 COLLAPSES on the favorable chain. It is a directional
+alt-tilt, not regime robustness — the mirror image of E.18/E.25.** Honest crowd vote:
+
+| chain | E.17 (champion) | E.28 (block-bootstrap) |
+|---|---|---|
+| 2024–26 (BTC dominates) | **1.545** (19% P-lose) | **0.669** (79% P-lose) ✗ |
+| 2023–26 (alts rip) | 0.857 (60% P-lose) | **2.423** (16% P-lose) ✓ |
+
+All 10 seeds finished below HODL on 2024–26 (mean ≈ 0.58). The killer is window 1
+(2024-10→2025-04, crowd 0.573) — the BTC-dominant leg (BTC +37%, ETH −30%) where the
+bootstrap-trained policy held alts and got crushed. **The block bootstrap didn't make the
+policy regime-aware — it amplified an alt-chasing bias** (reshuffled orderings make
+"chase the strongest alt" look profitable more often, since SOL/ETH had huge real runs).
+
+**The durable finding (the important one): E.17 and E.28 are MIRROR IMAGES** — E.17 is
+BTC-defensive (wins 2024–26, loses 2023–26); E.28 is alt-aggressive (wins 2023–26, loses
+2024–26). Triangulated with E.18/E.25 (flatter 2024–26, hurt 2023–26), every single static
+allocator that beats HODL on one chain does so by tilting toward that chain's winners — and
+that tilt loses the other chain. **The regime fragility is not a trainable overfit; the two
+chains reward opposite tilts, and one static policy can't win both without regime foresight.**
+But the mirror-image structure is itself the opening → E.31 (diversify the two).
+
+_status: NOT promoted (2024–26 collapse 0.669). Block-bootstrap = alt-tilt, not robustness.
+But the E.17/E.28 anti-correlation across regimes directly motivates **E.31 (regime-diversified
+blend)** below — the first thing to beat HODL on BOTH chains. E.29 (QR-DQN) + E.30 (continuous)
+remain scaffolded, not run._
 
 **Biggest risk (carried from the adversarial verifier):** if the catastrophic seeds fail via the
 2024Q1 "go-to-cash-during-BTC-rally" reward-sparsity pathology (holding BTC in a BTC rally yields
@@ -3063,6 +3087,55 @@ reward ≈ 0, so PPO gets no positive feedback for the correct action), bootstra
 the identical sparsity and the lift won't materialize — the variance would be reward-credit-driven,
 not ordering-driven. Secondary: block bootstrap breaks long-horizon (multi-month) trend
 autocorrelation across block boundaries, which a monthly-decision policy partly trades on.
+
+---
+
+# Phase E.31 — Regime-diversified blend of mirror-image policies (added 2026-05-30) — **first to beat HODL on BOTH chains**
+
+**Insight from E.28's collapse.** E.17 (BTC-defensive) and E.28 (alt-aggressive) win in
+*opposite* regimes — they are anti-correlated across the two chains. A single static
+allocator can't win both, but a **blend** of two anti-correlated allocators might. This is
+diversification across *policy tilt*, not a new single policy — and it needs **zero
+retraining** (both model banks exist). `blend_test.py` builds a daily-rebalanced
+`w·E.17 + (1−w)·E.28` portfolio of the two honest crowd-vote BTC-equivalent curves and scores
+it on BOTH chains with the EVAL bootstrap noise band.
+
+**Result — the blend clears HODL on BOTH chains (a project first):**
+
+| strategy | 2024–26 final (P-lose) | 2023–26 final (P-lose) |
+|---|---|---|
+| E.17 alone (BTC-defensive) | 1.545 (19%) | 0.857 (**60%**) |
+| E.28 alone (alt-aggressive) | 0.669 (**79%**) | 2.423 (16%) |
+| **Blend 50/50** | **1.157 (32%)** | **1.591 (24%)** |
+| **Blend 60/40 (BTC-tilt)** | **1.252 (25%)** | **1.428 (30%)** |
+
+**The diversification is real, not point-estimate luck.** The signature of genuine hedging is
+visible in the noise band: the **worst-chain P(lose-BTC) drops from 60–79%** (either policy on
+its bad chain) **to ~24–32% on BOTH chains**, and the bad-chain CIs shift upward (E.17's
+2023–26 CI [0.33,2.29] → blend [0.67,4.88]; E.28's 2024–26 [0.29,1.52] → blend [0.68,1.96]).
+The **60/40 BTC-tilt** is the most balanced (≈25–30% downside on both, finals 1.25/1.43) —
+sensible, because holding alts into a BTC-dominant regime is more catastrophic than the
+reverse, so weighting the BTC-defensive sleeve a little higher is prudent.
+
+**Why this is structurally different from every prior attempt.** E.16–E.28 all tried to make
+*one* policy robust; each just relocated the tilt. E.31 stops fighting the tilt and instead
+*holds both tilts at once*, letting them hedge. It is the constructive answer to the
+triangulated "you can't win both chains with one static policy" wall.
+
+**Caveats (honest):** (1) only **two regime chains** observed — the anti-correlation could
+break in a third regime where both tilts are wrong; needs more OOS as it accrues. (2) Noise
+band still wide (lower CI bounds dip below 1.0), but P(lose) < 50% on both chains is the first
+time that's been true. (3) It's a meta-ensemble (run both monthly model banks, split capital),
+not a single trained policy — operationally fine for a monthly signal.
+
+**Next to harden it:** proper ensemble backtest (run both banks together, monthly meta-rebalance
+with costs) rather than the post-hoc curve blend; sweep `w`; and re-check as forward data
+accrues. But as a no-retrain result, **E.31 is the first genuinely regime-robust profile the
+project has produced**, and the clearest promotion candidate since E.17.
+
+_status: PROMISING — first to beat HODL on both chains (1.16/1.59 at 50/50; 1.25/1.43 at
+60/40), worst-chain downside risk roughly halved. `blend_test.py` (no retrain). Needs a proper
+ensemble backtest + more regime coverage before promotion to PROMOTED_SIGNALS._
 
 ---
 
