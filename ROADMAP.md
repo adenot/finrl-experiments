@@ -3155,15 +3155,46 @@ either policy alone). The slight BTC-defensive tilt is prudent — holding alts 
 BTC-dominant regime is the more catastrophic error.
 
 **Verdict: E.31 is the first genuinely regime-robust profile the project has produced and the
-clearest promotion candidate since E.17 — but hold one more bar before PROMOTED_SIGNALS:** the
-anti-correlation is established on only **two** 2yr regime chains. It should be re-checked on a
-third (e.g. an expanding-window or 2021–22-inclusive chain) and as forward data accrues. The
-*mechanism* (diversify across opposite policy tilts) is principled and unlikely to be a fluke,
-but two regime observations is thin evidence for a ship-ready claim.
+clearest both-chains result since E.17.
 
-_status: PROMISING / promotion-candidate — first to beat HODL on BOTH chains, robust to w,
-buy-and-hold optimal (no rebalance needed). `blend_test.py` (probe) + `ensemble_blend.py`
-(deployable backtest). Gate to PROMOTED_SIGNALS: confirm on ≥1 more regime chain._
+#### Per-window hedge check (`blend_perwindow.py`, 2026-05-30) — **the mechanism is WEAKER than the chain totals implied; NOT promoted**
+
+Before promoting, tested whether the E.17/E.28 hedge holds *window-by-window* (not just in the
+two chain totals). It largely does **not**:
+
+| chain | per-window corr(E.17,E.28) | E.17 lose-windows / E.28 saves | both-lose |
+|---|---|---|---|
+| 2024–26 | +0.00 | 2 / 1 | 1 (mild) |
+| 2023–26 | −0.04 | 3 / 1 | 2 (1 mild, 1 = the killer w4) |
+| **pooled (12 windows)** | **−0.10** | 5 / 2 | **3 / 12** |
+
+- **Correlation ≈ 0, not negative.** The policies are roughly *uncorrelated*, not
+  anti-correlated. So the benefit is ordinary **variance reduction from two ~uncorrelated
+  streams**, not a systematic regime hedge.
+- **The chain-total "mirror image" is largely ONE window.** E.28's 2023–26 win (2.423) is
+  driven by w1, the SOL +680%/+209%-vs-BTC megarally (3.138×); strip it and E.28's 2023–26 ≈
+  **0.77 (below HODL)**. So the blend's 2023–26 strength leans on a single alt-megarally window
+  — exactly the kind of few-window flatter the honest-methodology work (E.14 1.821→0.996, the
+  EVAL noise band) exists to catch.
+- The real, defensible benefit that survives: **the two policies' catastrophic windows do not
+  coincide** — E.17's worst (2023–26 w4, 0.646) is E.28's mild 0.954, and E.28's worst
+  (2024–26 w1, 0.573) is E.17's fine 1.016 — so the blend never eats a full blow-up. That is
+  genuine tail diversification, and it is why the blend's worst-chain P(lose) fell to ~31%.
+
+**Verdict: NOT promoted to PROMOTED_SIGNALS.** It is the best both-chains result so far and a
+real *risk*-diversification (uncorrelated tail windows), but the "anti-correlation / regime
+hedge" mechanism is not confirmed at the window level (corr ≈ 0), and the headline leans on a
+single SOL window — too thin, on two regimes, for a ship-ready robustness claim. Promotion bar
+unchanged but now explicit: a **3rd, genuinely different regime** (2021–22 bear-inclusive chain,
+or accrued forward data) where the blend beats HODL *without* relying on one alt-megarally
+window. Until then E.17 remains the canonical single-policy signal; E.31 is documented here as
+the leading research direction, not promoted.
+
+_status: NOT promoted — per-window hedge is uncorrelated (corr ≈ 0), not anti-correlated; the
+both-chains win leans on E.28's single SOL megarally window. Real diversification of tail risk
+is present (worst-chain P-lose 31%), but 2 regimes + one load-bearing window is too thin to
+ship. `blend_test.py` / `ensemble_blend.py` / `blend_perwindow.py` kept. Gate: confirm on a 3rd
+bear-inclusive regime chain._
 
 ---
 
