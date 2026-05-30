@@ -22,12 +22,22 @@ def iter_windows(
     train_years: int = 2,
     test_months: int = 6,
     step_months: int = 6,
+    expanding: bool = False,
 ) -> Iterator[tuple[pd.DataFrame, pd.DataFrame]]:
     """Yield (train_df, test_df) rolling windows over ``df['date']``.
 
     Both segments contain whole rows from ``df`` (preserves all tickers per
     date). Iteration stops once the test segment would extend past the last
     available date.
+
+    ``expanding`` (E.27): when True the training segment is pinned to start at
+    the first available date and grows to the test boundary each fold, so each
+    model trains on *all* prior history rather than a fixed ``train_years``
+    window. The **test schedule is identical** to the fixed-window run with the
+    same ``train_years`` (the first test still starts at first+train_years and
+    rolls by ``step_months``), so an expanding run is directly comparable to its
+    fixed counterpart on the same OOS chain — only the training data differs.
+    Targets the data-scarcity root cause of the regime fragility (E.18/E.25/E.26).
     """
     dates = pd.to_datetime(sorted(df["date"].unique()))
     if len(dates) == 0:
@@ -40,14 +50,18 @@ def iter_windows(
     test_offset = pd.DateOffset(months=test_months)
     step_offset = pd.DateOffset(months=step_months)
 
-    train_start = pd.Timestamp(first)
+    # roll_start sets the test schedule (rolls by step). The training segment
+    # ends at the test boundary; its start is `first` (expanding) or rolls too.
+    roll_start = pd.Timestamp(first)
     while True:
-        train_end = train_start + train_offset
-        test_start = train_end
+        test_start = roll_start + train_offset
         test_end = test_start + test_offset
 
         if test_start > last:
             return
+
+        train_start = pd.Timestamp(first) if expanding else roll_start
+        train_end = test_start
 
         # Cap test_end to the data we have, so the final window can be
         # partial rather than dropped entirely.
@@ -65,4 +79,4 @@ def iter_windows(
         if len(train_df["date"].unique()) >= 30 and len(test_df["date"].unique()) >= 5:
             yield train_df, test_df
 
-        train_start = train_start + step_offset
+        roll_start = roll_start + step_offset

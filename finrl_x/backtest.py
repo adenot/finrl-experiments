@@ -35,6 +35,8 @@ def parse_args():
                    help="E.4 — match --discrete used at training time.")
     p.add_argument("--no-cash", action="store_true",
                    help="E.24c — match --no-cash used at training time (Discrete(N), no cash).")
+    p.add_argument("--expanding", action="store_true",
+                   help="E.27 — match --expanding used at training time (same test schedule).")
     p.add_argument("--train-years", type=int, default=2,
                    help="Match the value used at training time.")
     p.add_argument("--data-path", type=str, default=None,
@@ -231,7 +233,8 @@ def _backtest_walkforward(seed: int, exp: str, decision_freq: int = 1,
                           train_years: int = 2,
                           data_path: str | None = None,
                           recurrent: bool = False,
-                          no_cash: bool = False) -> dict:
+                          no_cash: bool = False,
+                          expanding: bool = False) -> dict:
     df = load_data(data_path) if data_path else load_data()
     btc_index = btc_column_index(df)
     per_window: list[dict] = []
@@ -241,7 +244,8 @@ def _backtest_walkforward(seed: int, exp: str, decision_freq: int = 1,
     last_btc_stack = 1.0
     fname = model_filename(algo, recurrent)
 
-    for w, (tr, te) in enumerate(iter_windows(df, train_years=train_years)):
+    for w, (tr, te) in enumerate(iter_windows(df, train_years=train_years,
+                                              expanding=expanding)):
         out_dir = run_dir(VERSION, exp=exp, window=w, seed=seed)
         if not (out_dir / f"{fname}.zip").exists():
             print(f"  [warn] window {w} model missing at {out_dir} — skipping window")
@@ -298,14 +302,15 @@ def backtest(seed: int = 0, exp: str | None = None, walkforward: bool = False,
              decision_freq: int = 1, algo: str = "ppo",
              discrete: bool = False, train_years: int = 2,
              data_path: str | None = None,
-             recurrent: bool = False, no_cash: bool = False) -> dict:
+             recurrent: bool = False, no_cash: bool = False,
+             expanding: bool = False) -> dict:
     if walkforward:
         if exp is None:
             raise SystemExit("--walkforward requires --exp")
         return _backtest_walkforward(seed, exp, decision_freq=decision_freq, algo=algo,
                                      discrete=discrete, train_years=train_years,
                                      data_path=data_path, recurrent=recurrent,
-                                     no_cash=no_cash)
+                                     no_cash=no_cash, expanding=expanding)
     return _backtest_single(seed, exp, decision_freq=decision_freq, algo=algo,
                             discrete=discrete, recurrent=recurrent, no_cash=no_cash)
 
@@ -316,7 +321,7 @@ def main():
              decision_freq=args.decision_freq, algo=args.algo,
              discrete=args.discrete, train_years=args.train_years,
              data_path=args.data_path, recurrent=args.recurrent,
-             no_cash=args.no_cash)
+             no_cash=args.no_cash, expanding=args.expanding)
 
 
 if __name__ == "__main__":

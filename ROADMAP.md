@@ -2834,9 +2834,83 @@ python -m select_ensemble_oos --exp 3.26-ent01-3asset-3yr-wf --seed-pool 0-9 \
     --decision-freq 30 --train-years 3
 ```
 
-_status: RUNNING (2026-05-29/30). `--ent-coef` implemented + smoke-tested. Seeds 0–9,
-ent_coef=0.01, 3yr/2023–26 chain (exp `3.26-ent01-3asset-3yr-wf`) in background
-(~4h). vs E.17-3yr ref 0.857 / E.25-macro-3yr 0.490. Results below when complete._
+**Verdict: NOT promoted — entropy cuts variance but does NOT solve regime
+fragility.** 3yr/2023–26 honest crowd vote (10 seeds, top_k=10):
+
+| 3yr/2023–26 chain | crowd BTC | CAGR | DD | beat-HODL | mean BTC |
+|---|---|---|---|---|---|
+| E.17 (ref, ent=0) | 0.857 | −4.9% | 59.7% | — | ~0.879 |
+| E.25 macro | 0.490 | −20.7% | 66.9% | 2/10 | ~0.685 |
+| **E.26 ent=0.01** | **0.751** | −8.9% | 61.5% | 2/10 | ~0.880 |
+
+3yr per-seed (BTC/DD): 0.646/65.1, 0.689/62.2, 0.719/61.8, **1.455/45.0**,
+0.787/58.7, 0.871/57.2, **1.545/42.6**, 0.638/64.9, 0.660/65.1, 0.889/62.8.
+
+**Entropy did its job on variance — but not on robustness.** vs E.25 it removed the
+catastrophic seeds (E.25 had 0.23/0.26/0.35; E.26 worst is 0.64) and cut max DD
+(80%→65%), lifting the mean 0.685→0.880. But the **crowd vote (0.751) stays below
+HODL and at/below plain E.17**, and the recurring **killer window 4 (btc_mult 0.646)
+is byte-identical to E.25's** — the structural earlier-regime leg is untouched by
+regularization. (Entropy is still a mild net-positive as a reliability knob — fewer
+blow-ups — worth keeping when building ensembles, but it is not the regime fix.)
+
+**Conclusion — the regime barrier is structural, confirmed from every angle.**
+Across E.16–E.26 the 2023–26 chain has now resisted: reward shaping (E.16/E.17),
+features redundant (E.18) and orthogonal (E.25), capacity (E.20), action space
+(E.22/E.23/E.24c), universe (E.15/E.22), overlays (E.24a), and regularization
+(E.26). **Every configuration ends 2023–26 below HODL**, and a recurring ~35%
+BTC-relative drawdown window catches all of them — it is the leg where BTC outran
+all alts and the only winning move was passive HODL-BTC, which an active allocator
+structurally cannot replicate without foresight. **The regime fragility is a
+data/architecture limit, not a tunable. The only untried lever with real headroom
+is more regime-diverse history — which accrues with time, not with knobs.**
+
+_status: dead-end for regime-robustness, recorded. E.17 remains the best 2024–26
+tactical signal; E.25 macro gives a touch more 2024–26 return (1.638) at equal
+non-robustness. Nothing is multi-year robust. Entropy kept as a mild reliability
+knob. → E.27 tests the one remaining lever (more per-fold data) before closing._
+
+---
+
+## Phase E.27 — Expanding-window training (the data-scarcity test) (2026-05-30)
+
+**Why this isn't another knob.** E.18/E.25/E.26 concluded the regime fragility is a
+*data-scarcity* problem. E.27 tests that conclusion **directly**: instead of adding
+signal or regularizing, give each walk-forward fold *more training data*. Expanding
+window = train each fold on **all** history from the first date (not a fixed 3yr),
+keeping the **test schedule identical** to the fixed-3yr run so it's directly
+comparable to E.26 (0.751). The only change is training data volume/diversity.
+
+**Mechanism / why it has a real chance (not a near-certain negative):** the fixed
+3yr chain's killer window 4 (test 2025-04→2025-10, btc_mult 0.646) trains on only
+2022-04→2025-04 (3yr, misses the 2020–21 bull). Under expanding it trains on
+2020-04→2025-04 (**5yr, all regimes**). The 4yr chain (more data) handles 2025-era
+periods well (E.17 1.545); if window 4 fails from *data scarcity* rather than
+HODL-being-optimal, expanding should lift it. Arithmetic: fixing just w4
+(0.646→~0.9) moves the 3yr crowd product 0.751→~1.05 — **above HODL.** This is the
+decisive test: if more data breaks the barrier we get a win *and* confirm the
+data-scarcity finding; if not, the barrier is HODL-optimality and we've closed it.
+
+**Method:** `--expanding` added to `shared/walkforward.iter_windows` (train pinned to
+first date, grows to each test boundary; test schedule unchanged), threaded through
+train/backtest/select_ensemble_oos. Verified: test windows byte-identical to
+fixed-3yr, train grows w0 1095d → w6 2191d. Recipe = E.26 (base CSV, with cash,
+RecurrentPPO h=16, Discrete(4), monthly, λ=0.15, ent_coef=0.01) + `--expanding`,
+3yr-anchored 2023–26 schedule, 10 seeds. Compare honest crowd vote vs E.26's 0.751
+(same test windows, only training differs).
+
+**Reproduction:**
+```bash
+./run_e27.sh 3.27-expand-3asset-3yr-wf 3 0 9
+python -m select_ensemble_oos --exp 3.27-expand-3asset-3yr-wf --expanding \
+    --seed-pool 0-9 --top-k 10 --recurrent \
+    --data-path data/crypto_btc_eth_sol_processed.csv --decision-freq 30 --train-years 3
+```
+
+_status: RUNNING (2026-05-30). `--expanding` implemented, schedule verified,
+smoke-tested. Seeds 0–9 on the 2023–26 schedule (exp `3.27-expand-3asset-3yr-wf`)
+in background (~5h — folds train on up to 6yr). vs E.26 fixed-3yr 0.751 / E.17 ref
+0.857 / HODL 1.0. Decisive test of the data-scarcity finding. Results below._
 
 ---
 

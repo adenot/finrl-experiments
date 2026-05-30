@@ -87,6 +87,10 @@ def parse_args():
                    help="E.28 — mean block length (days) for the stationary bootstrap. "
                         "Default 40 (> decision_freq 30, so most macro-steps stay "
                         "within a real contiguous block).")
+    p.add_argument("--expanding", action="store_true",
+                   help="E.27 — expanding-window WF: train each fold on ALL history "
+                        "from the first date (not a fixed --train-years window). Same "
+                        "test schedule as the fixed run, so directly comparable.")
     return p.parse_args()
 
 
@@ -274,7 +278,8 @@ def train(seed: int = 0, exp: str | None = None,
           no_cash: bool = False,
           ent_coef: float = 0.0,
           augment_bootstrap: int = 0,
-          bootstrap_block_mean: int = 40) -> None:
+          bootstrap_block_mean: int = 40,
+          expanding: bool = False) -> None:
     if discrete and algo not in ("ppo", "qrdqn"):
         raise SystemExit("--discrete requires --algo ppo or qrdqn (SAC is continuous-only)")
     if algo == "qrdqn" and not discrete:
@@ -287,7 +292,8 @@ def train(seed: int = 0, exp: str | None = None,
     if walkforward:
         if exp is None:
             raise SystemExit("--walkforward requires --exp")
-        for w, (tr, te) in enumerate(iter_windows(df, train_years=train_years)):
+        for w, (tr, te) in enumerate(iter_windows(df, train_years=train_years,
+                                                  expanding=expanding)):
             out_dir = run_dir(VERSION, exp=exp, window=w, seed=seed)
             tag = f"exp={exp} window={w} seed={seed}"
             _train_one_window(tr, te, out_dir, seed, total_timesteps, tag,
@@ -348,7 +354,8 @@ def main():
           no_cash=args.no_cash,
           ent_coef=args.ent_coef,
           augment_bootstrap=args.augment_bootstrap,
-          bootstrap_block_mean=args.bootstrap_block_mean)
+          bootstrap_block_mean=args.bootstrap_block_mean,
+          expanding=args.expanding)
 
 
 if __name__ == "__main__":
