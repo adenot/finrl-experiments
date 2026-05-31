@@ -11,3 +11,8 @@ trained_models/
 
 # Transient scheduler lock
 .claude/scheduled_tasks.lock
+
+# Transient experiment-runner scaffolding (keep the .log audit trail, drop the rest)
+logs/run_*.sh
+logs/*.out
+logs/*.done

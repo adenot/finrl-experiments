@@ -1,0 +1,53 @@
+=== E.30 continuous  exp=3.30-cont-3asset-2yr-wf  train_years=2  seeds=0..9  2026-05-31T08:18:35Z ===
+--- seed 0 train  08:18:35 ---
+--- seed 0 backtest 08:40:03 ---
+[FinRL-X] walk-forward exp=3.30-cont-3asset-2yr-wf seed=0 (9 windows)
+  BTC stack:      0.5494  (1.0 = HODL BTC,  CAGR -13.67%)
+  BTC MaxDD:      52.61%
+--- seed 1 train  08:40:26 ---
+--- seed 1 backtest 09:02:05 ---
+[FinRL-X] walk-forward exp=3.30-cont-3asset-2yr-wf seed=1 (9 windows)
+  BTC stack:      0.7151  (1.0 = HODL BTC,  CAGR -7.90%)
+  BTC MaxDD:      55.52%
+--- seed 2 train  09:02:27 ---
+--- seed 2 backtest 09:23:49 ---
+[FinRL-X] walk-forward exp=3.30-cont-3asset-2yr-wf seed=2 (9 windows)
+  BTC stack:      0.5173  (1.0 = HODL BTC,  CAGR -14.94%)
+  BTC MaxDD:      58.09%
+--- seed 3 train  09:24:12 ---
+--- seed 3 backtest 09:45:21 ---
+[FinRL-X] walk-forward exp=3.30-cont-3asset-2yr-wf seed=3 (9 windows)
+  BTC stack:      0.7598  (1.0 = HODL BTC,  CAGR -6.52%)
+  BTC MaxDD:      54.74%
+--- seed 4 train  09:45:43 ---
+--- seed 4 backtest 10:06:48 ---
+[FinRL-X] walk-forward exp=3.30-cont-3asset-2yr-wf seed=4 (9 windows)
+  BTC stack:      0.8600  (1.0 = HODL BTC,  CAGR -3.64%)
+  BTC MaxDD:      42.79%
+--- seed 5 train  10:07:10 ---
+--- seed 5 backtest 10:28:15 ---
+[FinRL-X] walk-forward exp=3.30-cont-3asset-2yr-wf seed=5 (9 windows)
+  BTC stack:      0.8838  (1.0 = HODL BTC,  CAGR -2.99%)
+  BTC MaxDD:      51.42%
+--- seed 6 train  10:28:36 ---
+--- seed 6 backtest 10:49:38 ---
+[FinRL-X] walk-forward exp=3.30-cont-3asset-2yr-wf seed=6 (9 windows)
+  BTC stack:      0.7255  (1.0 = HODL BTC,  CAGR -7.58%)
+  BTC MaxDD:      53.45%
+--- seed 7 train  10:50:00 ---
+--- seed 7 backtest 11:11:08 ---
+[FinRL-X] walk-forward exp=3.30-cont-3asset-2yr-wf seed=7 (9 windows)
+  BTC stack:      1.0134  (1.0 = HODL BTC,  CAGR +0.33%)
+  BTC MaxDD:      43.94%
+--- seed 8 train  11:11:31 ---
+--- seed 8 backtest 11:32:44 ---
+[FinRL-X] walk-forward exp=3.30-cont-3asset-2yr-wf seed=8 (9 windows)
+  BTC stack:      0.8503  (1.0 = HODL BTC,  CAGR -3.90%)
+  BTC MaxDD:      51.98%
+--- seed 9 train  11:33:07 ---
+--- seed 9 backtest 11:54:17 ---
+[FinRL-X] walk-forward exp=3.30-cont-3asset-2yr-wf seed=9 (9 windows)
+  BTC stack:      0.6533  (1.0 = HODL BTC,  CAGR -9.92%)
+  BTC MaxDD:      61.68%
+=== done 3.30-cont-3asset-2yr-wf  2026-05-31T11:54:40Z ===
+Evaluate: python -m select_ensemble_oos --exp 3.30-cont-3asset-2yr-wf --continuous --seed-pool 0-9 --top-k 10 --recurrent --data-path data/crypto_btc_eth_sol_processed.csv --decision-freq 30 --train-years 2

@@ -3299,7 +3299,7 @@ regime-robustness fix on BTC/ETH/SOL — the 2022 bear breaks them._
 
 ---
 
-# Phase E.29–E.30 — PROPOSED next experiments (handover, 2026-05-31)
+# Phase E.29–E.30 — RUN & CLOSED 2026-05-31 (both failed; see verdicts + joint takeaway below)
 
 Two experiments were **scaffolded but not run** (paused by user direction after E.31). Both
 survived the deep-research adversarial review (the EVAL/DATA/SUPERVISED/LEVERAGE/RISKRL/FREQ
@@ -3335,7 +3335,7 @@ falsification tests with the 2022 chain in the judging set, not as expected wins
 
 ---
 
-## Phase E.29 — Distributional RL (QR-DQN) — PROPOSED, plumbing done, NOT run
+## Phase E.29 — Distributional RL (QR-DQN) — RUN 2026-05-31, CLOSED (gate failed, 0.319)
 
 **Source:** RISKRL research lane (survived adversarial review, medium confidence). Revives the
 shelved roadmap item C.3 ("distributional critic") — now feasible: `sb3-contrib==2.8.0` ships
@@ -3391,9 +3391,48 @@ allocator), but the α=1.0 "does feedforward-distributional match the LSTM?" res
 useful, and the CVaR-knob-on-a-trained-model is the one clean way left to test whether *any*
 risk setting survives a deep BTC-drawdown.
 
+#### Results — E.29 step-1 gate (2026-05-31, 10 seeds, α=1.0, 4yr/2024–26 favorable chain)
+
+**Verdict: GATE FAILED DECISIVELY — E.29 CLOSED. The dropped LSTM is the cause; the CVaR
+follow-up (E.29b) is moot and was NOT run.**
+
+The gate question was the only one that mattered: *does a feedforward distributional critic even
+match the LSTM champion on the favorable chain?* It does not — not within the noise band, but by
+a wide, unambiguous margin.
+
+| metric (2024–26 chain) | E.17 champion (LSTM PPO) | **E.29 QR-DQN α=1.0** |
+|---|---|---|
+| honest crowd-vote BTC stack | **1.545** | **0.319** |
+| per-seed range (10 seeds) | — | 0.42 – 0.82 (**all 10 < HODL**) |
+| bootstrap 90% CI (block 30d) | — | **[0.162, 0.611]** — entirely below 1.0 |
+| P(final < 1.0 = lost BTC) | — | **99.9%** |
+| BTC MaxDD | — | 68.9% |
+| Trades/yr | — | 6.2 (time-in-mkt 0.83) |
+
+Per-window crowd-vote multipliers were **0.925 / 0.537 / 0.954 / 0.789 / 0.854** — every window
+loses to BTC, and chaining five slightly-losing windows compounds to 0.319. The policy is not
+catastrophically wrong on any single leg; it is *consistently a beat behind BTC's timing*. That is
+exactly the signature you'd expect from removing the recurrent memory: low trade count, sensible
+83% time-in-market, no blow-up — just systematically worse timing than the LSTM lineage
+(E.13/E.14/E.20) that treats memory as load-bearing.
+
+**Why this kills the whole E.29 branch, not just α=1.0.** The mandated order put the α=1.0 gate
+first precisely so a failure here is interpretable: the loss is the **dropped LSTM**, not the
+distributional idea, and a CVaR distortion applied to a critic that already can't match the
+champion at its own (mean) setting cannot recover 1.545 from 0.319. The 2023–26 and 2022-inclusive
+E.29 chains were **NOT run** (they would only re-confirm a feedforward policy that already fails
+the easiest chain). The distributional-critic lever is spent in this codebase unless the LSTM is
+restored *inside* a distributional learner (no off-the-shelf sb3-contrib recurrent-QR-DQN exists).
+
+**DO NOT RETRY** plain feedforward QR-DQN on this 3-asset data — the missing recurrence, not the
+value-distribution, is the binding constraint, and it costs ~1.2 BTC of stack on the chain where
+the LSTM champion wins most. Artifacts: `trained_models/finrl_x/exp_3.29-qrdqn-3asset-wf/`,
+log `logs/e29_2024-26.log`, eval `python -m eval_e2930 --exp 3.29-qrdqn-3asset-wf --algo qrdqn
+--train-years 4 --seed-pool 0-9 --top-k 10`.
+
 ---
 
-## Phase E.30 — In-env fractional position sizing (3-asset continuous weights) — PROPOSED, NOT run
+## Phase E.30 — In-env fractional position sizing (3-asset continuous weights) — RUN 2026-05-31, NOT promoted
 
 **Source:** LEVERAGE lane, reframed as the in-env version of the fractional sizing the user
 authorized (Binance spot, fractional allocations 0–100%, no leverage). The post-hoc proxy
@@ -3433,6 +3472,70 @@ count than E.23's churn (13.3/yr — continuous tends to over-trade; watch this)
 continuous (continuous softmax dilutes the confident cash/BTC flips that were E.17's edge, and
 E.23 over-traded at break-even). Low probability of clearing the 2022 wall, but it is the
 authorized fractional-sizing lever and deserves one clean 3-asset test on record.
+
+#### Results — E.30 (2026-05-31, 10 seeds/chain, honest crowd-vote, all three chains)
+
+**Verdict: NOT promoted — continuous sizing produces "diversified mush": it hugs HODL minus
+trading costs on every chain, never de-risks to cash, and over-trades exactly like E.23. The
+discrete *decisive-signal* philosophy is reconfirmed.** It is, however, the *least-bad loser* on
+record — it never collapses the way E.29 (0.319) or the E.31 blend on 2022 (0.24) do.
+
+| chain | E.17 ref | HODL | **E.30 crowd-vote** | 90% CI (30d) | P(lost BTC) | MaxDD | Trades/yr | per-seed beat-HODL |
+|---|---|---|---|---|---|---|---|---|
+| 2024–26 (favorable) | 1.545 | 1.0 | **0.914** | [0.67, 1.26] | 66.6% | 30.2% | 13.4 | 1/10 |
+| 2023–26 (regime) | 0.857 | 1.0 | **0.962** | [0.53, 1.83] | 55.6% | 34.7% | 13.6 | 3/10 |
+| **2022-inclusive (the wall)** | — | 1.0 | **0.750** | [0.29, 2.13] | 69.8% | 51.5% | 13.5 | 1/10 |
+
+**Fails the promotion bar on the first clause: it does not beat HODL on any of the three chains**
+(0.914 / 0.962 / 0.750, all < 1.0; all three CIs straddle or sit below 1.0). Three independent
+failure signatures, all predicted:
+
+1. **Dilutes E.17's edge.** On the favorable 2024–26 chain E.17 scores 1.545 by making *decisive*
+   BTC-defensive cash/BTC flips; E.30's continuous softmax averages those into a fully-invested
+   blend (time-in-market = **1.00 on every chain** — it never goes to cash) and lands at 0.914.
+   The "scale exposure to conviction" mechanism collapsed to "hold a diversified basket always."
+2. **Over-trades.** 13.4–13.6 trades/yr — essentially identical to E.23's 13.3/yr churn, and
+   ~3–6× E.17's decisive cadence. Continuous weights drift every bar, so the policy rebalances
+   constantly and pays fees for exposure changes that don't change the directional call. This
+   directly violates the "fewer, decisive trades" goal even before the return shortfall.
+3. **2022 wall holds.** 0.750 with P(loss) ~70% — the continuous policy stays fully invested
+   straight through the bear (no cash de-risk), so it eats the drawdown like everything else.
+
+**The one honest nuance:** on 2023–26 E.30 (0.962) edges *above* E.17 (0.857) — but both lose to
+HODL and 0.962 is dead-center in the noise band, so this is "less wrong," not a win. And E.30's
+curves never crater: it tracks HODL−fees on all three chains rather than taking a regime-directional
+bet. That makes it the most *robust loser* but still a loser — the goal is to **beat** HODL with
+**fewer** trades, and E.30 does the opposite (≈HODL−fees with **more** trades).
+
+**DO NOT RETRY** plain continuous 3-asset sizing under the champion reward. Two independent
+continuous runs now agree (E.23 5-asset, E.30 clean 3-asset): the softmax center-pull dissolves
+the decisive flips that are this project's only demonstrated edge, and adds churn. If continuous
+is ever revisited it must carry a *new* mechanism that restores decisiveness (e.g. an entropy/
+turnover penalty forcing near-corner weights, or a hold-band on the continuous target) — not the
+bare action-space swap. Artifacts: `trained_models/finrl_x/exp_3.30-cont-3asset-{wf,3yr-wf,2yr-wf}/`,
+logs `logs/e30_*.log`, eval `python -m eval_e2930 --exp <exp> --recurrent --continuous
+--train-years <Y> --seed-pool 0-9 --top-k 10`.
+
+---
+
+### E.29 + E.30 joint takeaway (2026-05-31) — the within-envelope levers are now exhausted
+
+Both remaining "scaffolded, survived adversarial review" levers were run as falsification tests
+and **both failed, for opposite reasons that bracket the design space**:
+- **E.29 (drop the LSTM, add a distributional critic):** collapses to 0.319 on the favorable
+  chain — *removing recurrence* is fatal; the LSTM is load-bearing.
+- **E.30 (keep the LSTM, drop discreteness):** hugs HODL−fees and over-trades — *removing
+  decisiveness* dissolves the edge; the discrete all-in action space is load-bearing.
+
+So the E.13–E.20 champion lineage's two architectural pillars — **recurrent memory** and a
+**discrete decisive action space** — are each independently necessary, and neither the distributional
+nor the continuous lever clears HODL, let alone the 2022 wall. Combined with the E.16–E.31 finding
+that no static allocator beats HODL across both regimes without foresight, **the single-static-policy
+search space on BTC/ETH/SOL is now exhausted.** The honest next frontier is no longer "another
+policy variant" — it is either (a) a genuinely new *signal source* (the macro/cross-market lever
+E.25 hinted at, run properly), or (b) accepting HODL as the BTC-numéraire benchmark these tools
+cannot beat on this universe and reframing the goal (e.g. drawdown-reduction at a known stack cost,
+not stack growth). Documented here so the next agent does not re-litigate single-policy tweaks.
 
 ---
 
