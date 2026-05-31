@@ -3278,6 +3278,19 @@ signal (explicitly regime-specific, per PROMOTED_SIGNALS caveat 1), not an all-w
 The only unexhausted lever remains the E.16–E.23 synthesis one: **materially more regime-diverse
 history** (accrues with time), not another method on this data.
 
+**Cross-ref — reconciling with E.27's "try the milder E.27 alt sleeve in the blend" flag
+(2026-05-31):** the other agent's expanding-window E.27 independently reproduced the
+mirror-image alt-tilt (2023–26 1.616 / 2024–26 0.865 — a *milder* alt sleeve than E.28's
+2.423 / 0.669) and flagged that an E.17+E.27 blend might be better-balanced on the two
+post-2022 chains. True on those two chains, but it does **not** reopen the closed verdict: the
+2022-bear failure is bounded by the *defensive* sleeve, not the alt sleeve — **E.17-2yr itself
+is only 0.531 on the 2022-incl. chain**, so a 60/40 blend would need its alt sleeve ≥ **1.70**
+there to beat HODL (E.28-2yr was 0.085; a milder E.27-2yr, which also trains into the bear long
+alts, cannot reach 1.70). So the combined picture across both agents is: **any E.17-based blend
+is robust across the two post-2022 regimes but fails a 2022-style bear** — a "post-2022-era"
+signal, not all-weather. Per the user's stated bar (a regime loss is unacceptable), that does
+not clear promotion. E.27-blend variant noted, not pursued — it cannot clear the 2022 wall.
+
 _status: CLOSED — 3rd-regime (2022-incl.) confirmation failed: blend 0.24–0.29 ≪ HODL, both
 sleeves crater (E.17 0.53, E.28 0.085). The 2-chain win was a post-2022 artifact. `blend_test.py`
 / `ensemble_blend.py` / `blend_perwindow.py` kept as journal. E.17 remains canonical 2024–26
