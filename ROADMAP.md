@@ -3299,6 +3299,143 @@ regime-robustness fix on BTC/ETH/SOL — the 2022 bear breaks them._
 
 ---
 
+# Phase E.29–E.30 — PROPOSED next experiments (handover, 2026-05-31)
+
+Two experiments were **scaffolded but not run** (paused by user direction after E.31). Both
+survived the deep-research adversarial review (the EVAL/DATA/SUPERVISED/LEVERAGE/RISKRL/FREQ
+lane workflow) as the two remaining within-envelope levers that are *not* re-runs of a
+dead-end. Documented here for handover to the other agent.
+
+### Handover context — read before running either (what "success" must now mean)
+
+The E.16–E.31 arc (both agents) established three things that **redefine the promotion bar**:
+
+1. **The bootstrap noise band (EVAL.1) is huge** — the 90% CI on a chain's final BTC stack is
+   ~[0.6, 3.5]. **Do not promote on point-estimate gaps inside the band.** Judge on per-seed
+   reliability (fraction beating HODL), across-seed variance, and per-window behaviour — and
+   always print the bootstrap CI / P(final<1.0) (see `diagnostics_eval.py`).
+2. **The 2022 bear is the wall.** Every both-chains "win" so far (E.28, E.27-expanding, the
+   E.31 blend) was a **post-2022 artifact** — the 2024–26 and 2023–26 test chains live entirely
+   in the alt-friendly post-bear era. The moment a 2022-inclusive chain (2yr-train, test
+   2022-04→) is added, everything collapses (E.31 → 0.24–0.29; even the defensive E.17-2yr →
+   0.531). **Any new experiment claiming robustness MUST be judged on the 2022-inclusive chain,
+   not just the two post-2022 chains.** Use `./run_e28.sh <exp> 2 <K> 40 0 9` (train_years=2) to
+   build that chain.
+3. **"Fix data scarcity" flips the tilt, it doesn't remove it.** Two independent more-data
+   levers (E.28 synthetic, E.27 real) both produced alt-aggressive policies (win 2023–26, lose
+   2024–26) — the mirror image of E.17's BTC-defensive tilt. A single static allocator on
+   BTC/ETH/SOL cannot win both regimes without foresight, and no blend clears the 2022 bear
+   because the defensive sleeve itself fails there.
+
+**Honest prior for BOTH E.29 and E.30:** they are still *single static allocators on the same
+3-asset data*, so the base-rate expectation is they hit the same 2022 wall. They are worth one
+clean test each only because each carries a genuinely *new mechanism* (a post-hoc tunable risk
+knob; fractional de-risking) that the wall-establishing experiments did not have. Run them as
+falsification tests with the 2022 chain in the judging set, not as expected wins.
+
+---
+
+## Phase E.29 — Distributional RL (QR-DQN) — PROPOSED, plumbing done, NOT run
+
+**Source:** RISKRL research lane (survived adversarial review, medium confidence). Revives the
+shelved roadmap item C.3 ("distributional critic") — now feasible: `sb3-contrib==2.8.0` ships
+`QRDQN`, verified importable.
+
+**Hypothesis / why it's not just E.16/E.19 again.** E.16 (DSR) and E.19 (threshold DD penalty)
+modified the *reward*; both failed by taxing volatility and going below HODL. QR-DQN leaves the
+**reward pure `btc_log`** and instead changes the *value-estimate + action-selection layer*: it
+learns the full return-quantile distribution and can act on a chosen quantile (CVaR). Two
+distinct potential edges:
+- **Sample efficiency vs data scarcity:** n_quantiles=25 gives 25 regression targets per
+  transition vs PPO's 1 scalar TD target — the one untried lever against the ~48-macro-step
+  data scarcity that is *not* "more features" (E.18/E.25) and *not* "more data" (E.27/E.28).
+- **Risk as a post-hoc tunable knob:** CVaR-α is dialled on a *single trained model* at
+  inference, not baked into the reward. So you can sweep α along a continuum and ask *"is there
+  ANY risk setting that stays above HODL through a deep drawdown?"* — a cleaner probe of whether
+  the DD wall is structural than fixed-λ reward shaping ever allowed.
+
+**Mandated experiment order (do NOT skip step 1):**
+1. **Plain QR-DQN at α=1.0 first** (no CVaR distortion — default `_predict` = mean of quantiles).
+   This isolates the single question that gates everything: *does a feedforward distributional
+   critic even match the LSTM champion?* If QR-DQN α=1.0 can't reach ~E.17 on 2024–26, stop —
+   the loss is the **dropped LSTM** (the champion lineage E.13/E.14/E.20 treats recurrent memory
+   as load-bearing), not the distributional idea, and the CVaR knob won't save it.
+2. **Only if step 1 is competitive**, add a `--cvar-alpha` override to the QR-DQN prediction
+   (aggregate the lowest-α quantiles instead of the mean) and sweep α∈{0.1,0.25,0.5,1.0}. Watch
+   the Wall-#1 trap: aggressive low-α CVaR in BTC-numéraire biases toward cash/BTC-hold (the
+   numéraire has a near-zero left tail), which reproduced E.19b's below-HODL timid policy.
+
+**Plumbing status (LANDED, committed):** `--algo qrdqn` is wired through `finrl_x/train.py`
+(`_build_model`: QRDQN MlpPolicy, n_quantiles=25, net_arch=[16], buffer_size=5000,
+learning_starts=200, train_freq=4, target_update_interval=200; discrete-only guards added),
+`finrl_x/backtest.py` (ALGO_CLASSES), and `ensemble_backtest._load_model` / `select_ensemble_oos`
+(algo dispatch). `run_e29.sh` ready. The `--cvar-alpha` override in step 2 is **NOT yet
+implemented** (needs a QuantileNetwork prediction hook) — only plain α=1.0 runs today.
+
+**Reproduction:**
+```bash
+./run_e29.sh 3.29-qrdqn-3asset-3yr-wf 3 0 9   # 2023-26 chain (vs E.17 0.857 / E.28 2.423)
+./run_e29.sh 3.29-qrdqn-3asset-wf     4 0 9   # 2024-26 chain (vs E.17 1.545) — the step-1 gate
+python -m select_ensemble_oos --exp 3.29-qrdqn-3asset-wf --algo qrdqn --seed-pool 0-9 \
+    --top-k 10 --data-path data/crypto_btc_eth_sol_processed.csv --decision-freq 30 --train-years 4
+```
+(Note: no `--recurrent` — QR-DQN is feedforward. `--discrete` is implied/required.)
+
+**Promotion bar:** step 1 competitive with E.17 on 2024–26 *within the noise band*; then a CVaR
+setting that beats HODL on 2023–26 AND 2024–26 AND the **2022-inclusive chain** — the last being
+the real test. Confound to report explicitly: any loss vs E.17 may be the dropped LSTM, so a
+fair read needs the α=1.0 baseline alongside.
+
+**Honest expectation:** low probability of breaking the 2022 wall (still a single static
+allocator), but the α=1.0 "does feedforward-distributional match the LSTM?" result is itself
+useful, and the CVaR-knob-on-a-trained-model is the one clean way left to test whether *any*
+risk setting survives a deep BTC-drawdown.
+
+---
+
+## Phase E.30 — In-env fractional position sizing (3-asset continuous weights) — PROPOSED, NOT run
+
+**Source:** LEVERAGE lane, reframed as the in-env version of the fractional sizing the user
+authorized (Binance spot, fractional allocations 0–100%, no leverage). The post-hoc proxy
+(EVAL.2 vol-targeting on the aggregate curve) was **null**, but it could only rescale the
+*aggregate* BTC-eq return — it could not let the policy *choose* partial allocations per asset.
+E.30 is the real test.
+
+**Hypothesis / one clean variable vs E.17.** Drop `--discrete`: the policy emits **continuous
+softmax weights** over {BTC, ETH, SOL, cash} instead of all-in one-hot. It can then hold e.g.
+60% BTC / 40% cash and scale exposure to conviction — a partial de-risk toward the BTC numéraire
+that the discrete all-in space forbids. Everything else identical to E.17 (RecurrentPPO h=16,
+monthly, reward `btc_log_dd` λ=0.15, 3-asset). **Distinct from E.23** (which ran continuous on a
+*5-asset* universe polluted by XRP/DOGE noise and was judged on CAGR) — this is the clean
+3-asset continuous run under the champion reward, judged on regime robustness, never done.
+
+**Mechanism it could help:** the 2022/2024–26 BTC-dominant chains punish *full* alt exposure;
+a continuous policy could hold *partial* BTC + cash through those legs instead of an all-in
+wrong-asset bet. Whether that materially helps or just produces diversified mush (continuous
+softmax tends toward the center) is the open question.
+
+**Plumbing status:** no new code — the continuous env (`discrete=False`) and the
+`select_ensemble_oos --continuous` weight-averaging path already exist and are exercised (E.23).
+`run_e30.sh` ready.
+
+**Reproduction:**
+```bash
+./run_e30.sh 3.30-cont-3asset-3yr-wf 3 0 9   # 2023-26
+./run_e30.sh 3.30-cont-3asset-wf     4 0 9   # 2024-26
+# (run_e30.sh prints the matching select_ensemble_oos --continuous eval command on completion)
+```
+
+**Promotion bar:** beats HODL on 2023–26 AND 2024–26 AND the **2022-inclusive chain** (build via
+`run_e30.sh 3.30-cont-3asset-2yr-wf 2 0 9`), within the noise band, ideally with a *lower* trade
+count than E.23's churn (13.3/yr — continuous tends to over-trade; watch this).
+
+**Honest expectation:** the project's discrete *decisive-signal* philosophy has repeatedly beaten
+continuous (continuous softmax dilutes the confident cash/BTC flips that were E.17's edge, and
+E.23 over-traded at break-even). Low probability of clearing the 2022 wall, but it is the
+authorized fractional-sizing lever and deserves one clean 3-asset test on record.
+
+---
+
 ## Phase 1 — Reward shaping (USD-numéraire, legacy)
 
 > **Status: superseded by Phase A.1 for the *primary* reward, but 1.2/1.3/1.4 reward-shaping ideas still apply once the numéraire is BTC.** Translate the formulas below to BTC-denominated `log_return` before re-running. Phase A.3 is the BTC-translated version of 1.2.
