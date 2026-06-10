@@ -44,6 +44,7 @@ class WeightCryptoEnv(gym.Env):
         dd_penalty_lambda: float = 0.0,
         dd_threshold: float = 0.0,
         no_cash: bool = False,
+        regret_lambda: float = 0.0,
     ):
         super().__init__()
         self.lookback = lookback
@@ -88,6 +89,16 @@ class WeightCryptoEnv(gym.Env):
         # drawdowns (normal volatility) are free and the penalty concentrates on
         # the deep legs that drive max-drawdown. 0.0 = penalise all DD (E.17).
         self.dd_threshold = float(dd_threshold)
+        # E.33 — regret-vs-best-asset penalty, composable with any reward mode
+        # (like trade_penalty_lambda). Subtracts λ × (best_logret − held_logret)
+        # per macro-step, where best_logret is the BTC-eq log return of the best
+        # single choice in {each asset, cash} over the same span. Attacks the
+        # credit-assignment hole of the BTC numéraire: holding BTC through a BTC
+        # rally earns reward ≈ 0, so the policy gets no positive feedback for the
+        # one action that defines the killer windows — regret converts "missed
+        # the period's winner" into a direct, symmetric training signal (holding
+        # alts in a BTC leg is penalised exactly like holding BTC in an alt leg).
+        self.regret_lambda = float(regret_lambda)
 
         self.price_array = config["price_array"]
         self.tech_array = config["tech_array"]
@@ -259,6 +270,21 @@ class WeightCryptoEnv(gym.Env):
             reward = log_ret - self.dd_penalty_lambda * excess_dd
         else:  # "btc_log"
             reward = log_ret
+        if self.regret_lambda > 0.0:
+            # Best single-choice BTC-eq log return over the same span the reward
+            # covers: previous macro-step's final bar → this one's final bar.
+            # Cash's BTC-eq log return is −btc_logret; asset a's is its own log
+            # return minus BTC's. The portfolio is a convex combination, so
+            # best ≥ held (fees aside) — clip at 0 for numeric safety.
+            start_p = np.maximum(self._last_macro_price, 1e-12)
+            end_p = np.maximum(price.astype(np.float64), 1e-12)
+            asset_logret = np.log(end_p / start_p)
+            btc_logret = float(asset_logret[self.btc_index])
+            best_logret = float(np.max(asset_logret - btc_logret))
+            if not self.no_cash:  # cash is only an alternative if it's an action
+                best_logret = max(best_logret, -btc_logret)
+            regret = max(0.0, best_logret - log_ret)
+            reward -= self.regret_lambda * regret
         if self.trade_penalty_lambda > 0.0 and pre_step_equity > 0:
             turnover_frac = float(delta_notional.sum()) / pre_step_equity
             reward -= self.trade_penalty_lambda * turnover_frac
@@ -267,6 +293,8 @@ class WeightCryptoEnv(gym.Env):
         self.btc_eq = new_btc_eq
         self.episode_return = self.total_asset / self.initial_cash
         self.time_in_market = self._steps_in_market / max(self._steps_total, 1)
+        # E.33 — anchor for the next macro-step's best-alternative comparison.
+        self._last_macro_price = np.asarray(price, dtype=np.float64).copy()
 
         done = self.time >= self.max_step
         info = {}
@@ -345,6 +373,9 @@ class WeightCryptoEnv(gym.Env):
         self._dsr_B = 0.0
         self._dsr_steps = 0
         self._btc_eq_peak = self.btc_eq
+        # E.33 — regret anchor starts at the episode's opening bar.
+        self._last_macro_price = np.asarray(self.price_array[self.time],
+                                            dtype=np.float64).copy()
 
     def _get_state(self):
         price = self.price_array[self.time]

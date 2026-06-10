@@ -3614,6 +3614,36 @@ Gates for promotion: (1) weighted modes hold ≈ E.17 on 2024–26 (no E.30-styl
 decisive flips); (2) lift 2023–26 from 0.857 toward/above HODL; (3) judged on bootstrap CI +
 per-window trace, not the point gap.
 
+## Phase E.33 — Regret-vs-best-asset reward term (implemented, queued behind E.32 banks)
+
+**Hypothesis.** B.4's closing diagnosis (never acted on): under the BTC numéraire, holding BTC
+through a BTC rally earns reward ≈ 0, so the policy receives *no positive feedback* for the one
+action that defines every killer window (2024Q1, the 2023–26 w4 leg where BTC outran all alts).
+E.16 (DSR), E.17 (DD penalty) and E.19 (threshold) all shaped the *risk* side; none touched
+this credit-assignment hole on the *return* side. The regret term makes "missed the period's
+winner" a direct, dense, symmetric signal: holding alts through a BTC-dominant leg is penalised
+exactly like holding BTC through an alt rally — foresight-free pressure toward the period
+winner, with no directional tilt baked in (unlike E.27/E.28, which learned alt-tilts from data
+volume).
+
+**Mechanism.** `reward = btc_log − 0.15·DD − μ·max(0, best_logret − held_logret)` per
+macro-step, where `best_logret` = best BTC-eq log return among {each asset, cash} over the same
+span the reward covers (previous macro-step's final bar → this one's; cash excluded under
+`--no-cash`). Composable penalty like `trade_penalty_lambda` — works with any reward mode.
+Implemented: `regret_lambda` in `WeightCryptoEnv` + `--regret-lambda` in `finrl_x/train.py`;
+runner `run_e33.sh`. Unit-checked (2026-06-10): μ=0 byte-identical to E.17; hand-computed
+cash-while-ETH-rips case exact; hold-the-winner regret ≈ fee drag only.
+
+**Plan.** μ ∈ {0.1, 0.3}, 10-seed screens, judged on honest crowd vote: gate = hold ≈ E.17's
+1.545 on the 4yr/2024–26 chain; win condition = lift the 3yr/2023–26 chain (E.17 ref 0.857)
+without an E.28-style mirror collapse. 20-seed validation on anything that passes (E.20 rule).
+Known risk going in: a large μ could push toward momentum-chasing churn — watch trades/yr and
+the per-window trace.
+
+_status: code landed + unit-tested; training queued behind the E.17 bank retrain (box is
+single-threaded). Reproduction: `./run_e33.sh 3.33-regret01-3asset-wf 4 0.1 0 9` then the 3yr
+chain; eval with the standard `select_ensemble_oos` command._
+
 ## Phase 1 — Reward shaping (USD-numéraire, legacy)
 
 > **Status: superseded by Phase A.1 for the *primary* reward, but 1.2/1.3/1.4 reward-shaping ideas still apply once the numéraire is BTC.** Translate the formulas below to BTC-denominated `log_return` before re-running. Phase A.3 is the BTC-translated version of 1.2.

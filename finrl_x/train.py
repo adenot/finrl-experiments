@@ -76,6 +76,10 @@ def parse_args():
     p.add_argument("--dd-threshold", type=float, default=0.0,
                    help="E.19 — only penalise drawdown beyond this fraction (e.g. 0.15). "
                         "0 = penalise all DD (E.17 behavior).")
+    p.add_argument("--regret-lambda", type=float, default=0.0,
+                   help="E.33 — regret-vs-best-asset penalty weight μ. Subtracts "
+                        "μ×(best single-choice BTC-eq log return − held log return) "
+                        "per macro-step. Composable with any reward mode. 0 = off (E.17).")
     p.add_argument("--ent-coef", type=float, default=0.0,
                    help="E.26 — PPO/RecurrentPPO entropy coefficient. >0 regularises "
                         "the policy against overfitting the training regime. 0 = E.17.")
@@ -177,6 +181,7 @@ def _train_one_window(train_df: pd.DataFrame, test_df: pd.DataFrame,
                       ent_coef: float = 0.0,
                       augment_bootstrap: int = 0,
                       bootstrap_block_mean: int = 40,
+                      regret_lambda: float = 0.0,
                       window: int = 0) -> None:
     inds = get_indicators(train_df)
     train_price, train_tech = df_to_arrays(train_df, inds)
@@ -209,6 +214,7 @@ def _train_one_window(train_df: pd.DataFrame, test_df: pd.DataFrame,
         dd_penalty_lambda=dd_penalty_lambda,
         dd_threshold=dd_threshold,
         no_cash=no_cash,
+        regret_lambda=regret_lambda,
     )
     train_env.reset(seed=seed)
 
@@ -229,6 +235,7 @@ def _train_one_window(train_df: pd.DataFrame, test_df: pd.DataFrame,
         dd_penalty_lambda=dd_penalty_lambda,
         dd_threshold=dd_threshold,
         no_cash=no_cash,
+        regret_lambda=regret_lambda,
     )
     eval_env.reset(seed=seed)
 
@@ -279,7 +286,8 @@ def train(seed: int = 0, exp: str | None = None,
           ent_coef: float = 0.0,
           augment_bootstrap: int = 0,
           bootstrap_block_mean: int = 40,
-          expanding: bool = False) -> None:
+          expanding: bool = False,
+          regret_lambda: float = 0.0) -> None:
     if discrete and algo not in ("ppo", "qrdqn"):
         raise SystemExit("--discrete requires --algo ppo or qrdqn (SAC is continuous-only)")
     if algo == "qrdqn" and not discrete:
@@ -312,6 +320,7 @@ def train(seed: int = 0, exp: str | None = None,
                               ent_coef=ent_coef,
                               augment_bootstrap=augment_bootstrap,
                               bootstrap_block_mean=bootstrap_block_mean,
+                              regret_lambda=regret_lambda,
                               window=w)
         return
 
@@ -329,7 +338,8 @@ def train(seed: int = 0, exp: str | None = None,
                       reward_mode=reward_mode,
                       dsr_eta=dsr_eta,
                       dd_penalty_lambda=dd_penalty_lambda,
-                      dd_threshold=dd_threshold)
+                      dd_threshold=dd_threshold,
+                      regret_lambda=regret_lambda)
 
 
 def main():
@@ -355,7 +365,8 @@ def main():
           ent_coef=args.ent_coef,
           augment_bootstrap=args.augment_bootstrap,
           bootstrap_block_mean=args.bootstrap_block_mean,
-          expanding=args.expanding)
+          expanding=args.expanding,
+          regret_lambda=args.regret_lambda)
 
 
 if __name__ == "__main__":
