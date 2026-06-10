@@ -288,9 +288,22 @@ class WeightCryptoEnv(gym.Env):
             action == N: all-cash (weights all zero).
         For 2 assets {BTC, ETH} this is {0: all-BTC, 1: all-ETH, 2: cash}.
         For 3 assets {BTC, ETH, SOL} this is {0: all-BTC, 1: all-ETH, 2: all-SOL, 3: cash}.
+
+        E.32 — confidence-weighted ensemble execution: in discrete mode a
+        length-N float vector is also accepted and executed directly as the
+        target asset-weight vector (cash = 1 − sum). Trained policies stay
+        discrete; only the ensemble executor aggregates their votes into
+        fractional weights. Scalar actions behave exactly as before.
         """
         if self.discrete:
-            a = int(np.asarray(action).item())
+            arr = np.asarray(action)
+            if arr.ndim == 1 and arr.size == self.crypto_num:
+                w = np.clip(arr.astype(np.float64), 0.0, None)
+                total = w.sum()
+                if total > 1.0:
+                    w = w / total
+                return w
+            a = int(arr.item())
             weights = np.zeros(self.crypto_num, dtype=np.float64)
             if 0 <= a < self.crypto_num:
                 weights[a] = 1.0

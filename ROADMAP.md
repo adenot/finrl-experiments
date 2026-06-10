@@ -3539,6 +3539,81 @@ not stack growth). Documented here so the next agent does not re-litigate single
 
 ---
 
+# Phase E.32+ — Improve-E.17 sprint (user-directed, 2026-06-10)
+
+**Mandate (`/goal`):** review the journal, take E.17 (best so far) and plan/run experiments
+*not yet tried* that could improve it. Given the EVAL.1 noise band and the E.21/E.31 regime
+findings, "improve" is defined as: lift the bad chains (2023–26, 2022-incl.) and per-seed /
+per-window reliability — not the 2024–26 point estimate, which is unprovable inside the CI.
+All experiments judged on the honest crowd vote, all three chains, with bootstrap CI.
+
+Queue (one variable at a time, cheapest-first; each gated on the previous where it shares
+machinery):
+- **E.32** — confidence-weighted crowd execution with BTC fallback (zero retraining). ↓ below.
+- **E.33** — regret-vs-best-asset reward term (the never-run B.4 "regret penalty" idea):
+  `reward = btc_log − 0.15·DD − μ·(best_asset_logret − held_logret)`, μ ∈ {0.1, 0.3}.
+  Attacks the known credit-assignment hole (holding BTC through a BTC rally earns ≈ 0 reward).
+- **E.34** — cadence sweep on the champion (the never-run E.3): decision_freq ∈ {7, 14} on the
+  E.17 recipe. 4× more macro-steps per fold attacks the measured data-scarcity wall from inside
+  the envelope; oracle ceiling rises 240% → 903% CAGR at weekly. Watch trades/yr.
+- **E.35** — warm-start each WF fold from the previous fold's weights (continual fine-tuning;
+  distinct from E.27's from-scratch expanding window — accumulates experience in the weights).
+- **E.36** — per-fold validation tail + checkpoint selection (early stopping; the one standard
+  anti-overfit lever never applied — E.26 only tried entropy).
+- **E.37** — small Optuna sweep on RecurrentPPO hypers, selected on E.36's validation tails
+  only, confirmed at 20 seeds (champion currently runs SB3 defaults; Phase 3.5 never ran).
+- **E.38** — execution realism on the champion: next-bar-open execution + fee sweep 10→60 bps
+  (6.2/6.3 never run; protects rather than improves).
+
+Dropped after review: regime-switching between mirror-image sleeves (E.31 closed it — the
+defensive sleeve itself fails 2022, no switcher can clear that) and any further feature
+additions (E.18 + E.25 killed the lever from both the redundant and orthogonal directions).
+
+## Phase E.32 — Confidence-weighted crowd execution with BTC fallback (zero retraining)
+
+**Hypothesis.** The honest crowd vote is winner-take-all: 11/20 seeds voting SOL commits 100%
+of capital, identical to 20/20. On the bad chains the catastrophic legs are confidently-wrong
+all-in bets. Two execution-layer aggregations of the *same* trained discrete policies:
+- `weighted` — allocate by vote share across {BTC, ETH, SOL, cash} (proportional sizing by
+  crowd agreement);
+- `weighted-btc` — the plurality asset gets its conviction share c = votes/K; the (1−c)
+  disagreement remainder is parked in **BTC, not cash** (E.24a: in this numéraire cash is the
+  directional bet, BTC is the safe asset).
+
+**Why this is not a re-run of a dead-end.** E.30 (in-env continuous) lost decisiveness *inside
+the policy* — softmax mush, 100% TIM, no cash flips. Here every seed remains a decisive
+discrete policy; only the executor sizes by agreement, and the fallback asset is BTC (never
+tested — E.30/E.23's fallback was the softmax centroid, E.31's was a second policy bank).
+E.31 blended two *tilted banks*; this aggregates one bank by *conviction*. Zero retraining:
+implemented as `--vote-mode {majority,weighted,weighted-btc}` in `select_ensemble_oos.py` +
+direct weight-vector execution in `WeightCryptoEnv._action_to_weights` (discrete mode now
+accepts a length-N float vector; scalar path byte-identical — regression-checked below).
+
+**Regression check (2026-06-10):** `--vote-mode majority` on the E.26 bank reproduces the
+journaled numbers exactly (0.751 / −8.88% / 61.5% DD, killer w4 = 0.646). Discrete path intact.
+
+**Smoke result on the only bank on this box (E.26 ent=0.01, 10 seeds, 3yr/2023–26 chain):**
+
+| vote mode (E.26 bank, 2023–26) | crowd BTC | CAGR | maxDD | trd/yr | killer w4 |
+|---|---|---|---|---|---|
+| majority (ref) | 0.751 | −8.9% | 61.5% | 3.6 | 0.646 |
+| **weighted** | **0.800** | −7.0% | **56.4%** | 10.4 | **0.732** |
+| weighted-btc | 0.786 | −7.5% | 56.8% | 8.7 | 0.698 |
+
+Directionally right on the bad chain — stack +5–6%, DD −5 pts, the killer window softened —
+at a trade cost (3.6 → 9–10/yr, still inside the ~20/yr budget). **Not a verdict**: wrong bank
+(E.26, not the champion) and one chain. The decisive numbers need the E.17 banks, which are
+not on this box (`trained_models/` is gitignored; the champion was trained elsewhere).
+
+**Status: RUNNING (2026-06-10).** Retraining the E.17 champion banks on this box per
+PROMOTED_SIGNALS (`run_e26.sh` with ent_coef=0 ≡ E.17 recipe): 20 seeds × 4yr/2024–26 chain
+(`3.17b-ddpen015-3asset-wf`), then 20 seeds × 3yr/2023–26 (`3.17b-ddpen015-3asset-3yr-wf`).
+Log: `logs/e32_retrain_e17_banks.log` (~18 min/seed → ≈ 6 h + 8 h). The majority-vote run on
+the rebuilt 4yr bank doubles as the cross-box reproduction check of the 1.545 headline.
+Gates for promotion: (1) weighted modes hold ≈ E.17 on 2024–26 (no E.30-style dilution of the
+decisive flips); (2) lift 2023–26 from 0.857 toward/above HODL; (3) judged on bootstrap CI +
+per-window trace, not the point gap.
+
 ## Phase 1 — Reward shaping (USD-numéraire, legacy)
 
 > **Status: superseded by Phase A.1 for the *primary* reward, but 1.2/1.3/1.4 reward-shaping ideas still apply once the numéraire is BTC.** Translate the formulas below to BTC-denominated `log_return` before re-running. Phase A.3 is the BTC-translated version of 1.2.
